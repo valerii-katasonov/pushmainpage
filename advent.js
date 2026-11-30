@@ -59,11 +59,13 @@ export function countOpened(rec){
   for(let d = 1; d <= DOORS; d++) if(typeof rec['d' + d] === 'number') n++;
   return n;
 }
-// Те саме вікно, що й у правилах бази: віконце N — у день N і наступний
-export const canOpen = (n, D) => n >= 1 && n <= DOORS && (D === n || D === n + 1);
-export function doorState(n, D, opened){
+// Те саме вікно, що й у правилах бази: віконце N — у день N і наступний.
+// Виняток: 21-ше 22 грудня — лише до розіграшу (afterDraw = вже 7:00 22-го).
+export const canOpen = (n, D, afterDraw = false) => n >= 1 && n <= DOORS && (D === n || D === n + 1) && !(n === DOORS && D === DOORS + 1 && afterDraw);
+export function doorState(n, D, opened, afterDraw = false){
   if(n === 22) return D >= 22 ? 'star' : 'final';
   if(opened) return 'opened';
+  if(n === DOORS && D === DOORS + 1 && afterDraw) return 'burned';
   if(n === D) return 'today';
   if(n === D - 1) return 'catchup';
   if(n < D - 1) return 'burned';
@@ -103,7 +105,7 @@ export const KIND_DEEDS = [
   'Намалюй сніжинку й подаруй комусь.',
   'Скажи вчителю «дякую» за урок.',
   'Пригадай три речі, за які ти вдячний сьогодні.',
-  'Завтра — Святий Миколай! Напиши йому листа або намалюй, що хочеш.',
+  'Сьогодні — день Святого Миколая! Зроби маленький сюрприз комусь із рідних.',
   'Зроби комусь щирий комплімент.',
   'Прибери свою полицю чи стіл — хай буде місце для свята.',
   'Подзвони бабусі чи дідусеві й розкажи, як минув тиждень.',
@@ -276,7 +278,7 @@ function ovHtml(st, D){
   const cnt = countOpened(rec);
   const doors = [];
   for(let n = 1; n <= 22; n++){
-    const s = doorState(n, D, rec && typeof rec['d' + n] === 'number');
+    const s = doorState(n, D, rec && typeof rec['d' + n] === 'number', Date.now() >= drawAtMs(st.y));
     const inner = s === 'opened' ? `${ornamentSvg(n)}<small>${n}</small>`
       : s === 'today' ? `<b>${n}</b><small>сьогодні</small>`
       : s === 'catchup' ? `<b>${n}</b><small>встигни</small>`
@@ -351,14 +353,20 @@ async function onOvClick(e){
   const b = e.target.closest('[data-door]'); if(!b) return;
   const n = Number(b.dataset.door), D = advDay(Date.now(), st.y);
   if(n === 22){ st.ov.querySelector('.adv-prize')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if(!canOpen(n, D)) return showToast('Це віконце зараз не відкривається');
+  if(!canOpen(n, D, Date.now() >= drawAtMs(st.y))) return showToast(n === DOORS && D === DOORS + 1 ? 'Розіграш уже відбувся — 21-ше віконце закрилося о 7:00' : 'Це віконце зараз не відкривається');
   if(st.rec && st.rec['d' + n]) return;
   b.disabled = true;
   try{
     await set(ref(db, `advent/${st.y}/open/${st.kid.cls}/${st.kid.sid}/d${n}`), serverTimestamp());
   }catch(err){
     b.disabled = false;
-    return showToast(/permission/i.test(err.message || '') ? 'Це віконце вже не відкрити' : 'Не вдалося відкрити: ' + (err.message || ''));
+    // Найчастіша причина відмови — віконце щойно відкрив хтось інший з родини
+    if(/permission/i.test(err.message || '')){
+      const fresh = await val(`advent/${st.y}/open/${st.kid.cls}/${st.kid.sid}`).catch(() => null);
+      if(fresh && typeof fresh['d' + n] === 'number'){ showToast('Це віконце вже відкрили — іграшка на ялинці 🙂'); return reloadOv(); }
+      return showToast('Це віконце вже не відкрити');
+    }
+    return showToast('Не вдалося відкрити: ' + (err.message || ''));
   }
   st.rec = { ...(st.rec || {}), ['d' + n]: Date.now() };
   showReveal(st, n);
@@ -662,7 +670,8 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) paint
 let who = '';
 function watchUser(){
   const u = currentUserData;
-  const key = u ? `${u.email || ''}|${u.role || ''}|${u.class || ''}|${u.studentName || ''}` : '';
+  // День (за Варшавою, у грудні UTC+1) — у ключі: після опівночі картка «Віконце №N» оновиться сама
+  const key = u ? `${u.email || ''}|${u.role || ''}|${u.class || ''}|${u.studentName || ''}|${Math.floor((Date.now() + 3600000) / DAY)}` : '';
   if(key !== who){ who = key; if(key) paintAll(); }
 }
 setInterval(watchUser, 3000);

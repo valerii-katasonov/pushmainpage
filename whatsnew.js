@@ -142,6 +142,8 @@ export function actionFor(k, screenId){
   const t = targetOf(k); if(!t) return null;
   if(k === 'advent'){
     if(isAdmin() && window.openAdventAdmin) return () => window.openAdventAdmin();
+    // Батьки й учень — одразу ялинка на весь екран
+    if((screenId === 'parent-screen' || screenId === 'student-screen') && typeof window.openAdvent === 'function') return () => window.openAdvent();
     const box = ADVENT_BOX[screenId]; const day = tabBtn(screenId, targetOf('day'));
     if(!box || !day) return null;
     return () => { day.click(); setTimeout(() => { const el = document.getElementById(box); if(el && !el.hidden) try{ el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(e){} }, 250); };
