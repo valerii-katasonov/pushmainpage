@@ -4456,6 +4456,17 @@ body.adv-open{overflow:hidden;}
 .adv-adm-win{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:12px;}
 .adv-adm-w{display:grid;grid-template-columns:minmax(0,1.3fr) 60px 90px minmax(0,1.6fr) 80px;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--line);font-size:.86rem;}
 .adv-adm-w:first-child{border-top:none;}
+/* Хто на що виходить (до розіграшу) */
+.adv-pg{border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-top:8px;text-align:left;}
+.adv-pg summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:9px 12px;cursor:pointer;font-size:.88rem;}
+.adv-pg summary small{width:100%;color:var(--ink-3);font-size:.75rem;}
+.adv-pg-rows{padding:0 12px 10px;}
+.adv-pg-r{display:grid;grid-template-columns:minmax(0,1.4fr) 64px auto minmax(0,1.2fr);gap:8px;align-items:center;padding:7px 0;border-top:1px dashed var(--line-soft);font-size:.84rem;}
+.adv-pg-r>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.adv-pg-best{color:var(--ink-2);font-size:.78rem;}
+.adv-pg-r>span:nth-child(2){text-align:right;white-space:nowrap;color:var(--ink-2);}
+.adv-pg-r .adv-tier{justify-self:start;white-space:nowrap;}
+@media (max-width:480px){.adv-pg-r{grid-template-columns:minmax(0,1fr) auto;row-gap:4px;}.adv-pg-r .adv-pg-best{text-align:right;}}
 @media (max-width:640px){.adv-adm-w{grid-template-columns:1fr auto;}}
 @media (prefers-reduced-motion: reduce){.adv-hang,.adv-rev-orn{animation:none;}}
 

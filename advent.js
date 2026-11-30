@@ -27,8 +27,14 @@
 // КОПІЇ. tierOf, DEFAULT_TIERS, startMs і drawAtMs мають близнюків у
 // netlify/functions/lib/advent-core.js; tests-advent.mjs звіряє обидві.
 // ═══════════════════════════════════════════════════════════════
-import { ref, get, set, update, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+import { ref, get, set, update, remove, serverTimestamp, onValue } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
 import { db, auth, currentUserData, sidOf, nameOf, showToast, escHtml } from './common.js';
+// ЧАС — СЕРВЕРНИЙ. Віконця відкриває правило бази за часом сервера; якщо в
+// дитячого планшета збитий годинник, екран показував би не те віконце, а
+// натискання закінчувалося б відмовою. Поправку Firebase дає сам.
+let tOff = 0;
+try{ onValue(ref(db, '.info/serverTimeOffset'), s => { tOff = Number(s && s.val()) || 0; }); }catch(e){}
+export const nowMs = () => Date.now() + tOff;
 
 // ── Календар і рівні (чисті функції — перевіряються в tests-advent.mjs) ──
 export const DAY = 86400000;
@@ -187,9 +193,9 @@ async function activeKid(){
 const clsLabel = c => String(c || '').replace('class_', '') + ' клас';
 let cfgCache = null, cfgAt = 0;
 async function readCfg(fresh){
-  if(!fresh && cfgCache && Date.now() - cfgAt < 60e3) return cfgCache;
+  if(!fresh && cfgCache && nowMs() - cfgAt < 60e3) return cfgCache;
   const s = await get(ref(db, 'advent_cfg')).catch(() => null);
-  cfgCache = s && s.exists() ? s.val() : {}; cfgAt = Date.now();
+  cfgCache = s && s.exists() ? s.val() : {}; cfgAt = nowMs();
   return cfgCache;
 }
 const isOn = c => c && c.enabled === true && /^20\d\d$/.test(String(c.year || ''));
@@ -207,7 +213,7 @@ export async function paintFamilyCard(){
   const cfg = await readCfg();
   if(my !== paintSeq) return;
   if(!isOn(cfg)) return hide();
-  const y = String(cfg.year), D = advDay(Date.now(), y);
+  const y = String(cfg.year), D = advDay(nowMs(), y);
   let html = '';
   if(D >= -6 && D <= 0){
     html = cardHtml('Скоро адвент-календар', `З 1 грудня щодня — нова іграшка на ялинку, а 22-го — приз`, '');
@@ -266,7 +272,7 @@ function closeAdvent(){
 window.closeAdvent = closeAdvent;
 async function reloadOv(){
   const st = ovState; if(!st) return;
-  const D = advDay(Date.now(), st.y);
+  const D = advDay(nowMs(), st.y);
   st.rec = await val(`advent/${st.y}/open/${st.kid.cls}/${st.kid.sid}`).catch(() => null) || {};
   st.award = D >= 22 ? await val(`advent/${st.y}/award/${st.kid.cls}/${st.kid.sid}`).catch(() => null) : null;
   if(ovState !== st) return;
@@ -278,7 +284,7 @@ function ovHtml(st, D){
   const cnt = countOpened(rec);
   const doors = [];
   for(let n = 1; n <= 22; n++){
-    const s = doorState(n, D, rec && typeof rec['d' + n] === 'number', Date.now() >= drawAtMs(st.y));
+    const s = doorState(n, D, rec && typeof rec['d' + n] === 'number', nowMs() >= drawAtMs(st.y));
     const inner = s === 'opened' ? `${ornamentSvg(n)}<small>${n}</small>`
       : s === 'today' ? `<b>${n}</b><small>сьогодні</small>`
       : s === 'catchup' ? `<b>${n}</b><small>встигни</small>`
@@ -296,15 +302,11 @@ function ovHtml(st, D){
   let banner = '';
   if(D >= 1 && D <= DOORS && !(rec && rec['d' + D]))
     banner += `<div class="adv-banner"><span><small>${D} ГРУДНЯ</small><b>Нова іграшка чекає у віконці №${D}</b></span><button type="button" class="adv-go" data-door="${D}">Відкрити</button></div>`;
-  if(D >= 2 && D - 1 <= DOORS && !(rec && rec['d' + (D - 1)])){
-    // 22-го після розіграшу 21-ше ще можна відкрити, але на приз воно вже не
-    // вплине — кажемо чесно, щоб дитина не чекала кращого призу
-    const late = D === 22 && Date.now() >= drawAtMs(st.y);
-    banner += `<button type="button" class="adv-late" data-door="${D - 1}"><span>${late
-      ? `Віконце №${D - 1} ще можна відкрити для краси ялинки — приз уже розіграно`
-      : `Учорашнє віконце №${D - 1} ще можна відкрити — лише сьогодні${D === 22 ? ', до 7:00' : ''}`}</span><b>${late ? 'Відкрити' : 'Встигнути'}</b></button>`;
+  // 22-го 21-ше віконце — лише до розіграшу (7:00), далі воно закрите й у правилах бази
+  if(D >= 2 && D - 1 <= DOORS && !(rec && rec['d' + (D - 1)]) && canOpen(D - 1, D, nowMs() >= drawAtMs(st.y))){
+    banner += `<button type="button" class="adv-late" data-door="${D - 1}"><span>Учорашнє віконце №${D - 1} ще можна відкрити — лише сьогодні${D === 22 ? ', до 7:00' : ''}</span><b>Встигнути</b></button>`;
   }
-  if(D >= 22) banner += prizeHtml(st.award, D, st.y);
+  if(D >= 22) banner += prizeHtml(st.award, D, st.y, cnt);
   const h = tierHint(cnt, rec, D, tiers);
   const rank = t => t === 'none' ? 3 : TIERS.indexOf(t);
   const tierRows = TIERS.map(t => `<li class="${h.now === t ? 'now' : ''}"><i class="adv-dot ${t}"></i><span>${TIER_LABEL[t]}</span><em>${t === 'gold' ? `усі ${tiers.gold}` : `від ${tiers[t]}`}</em></li>`).join('');
@@ -329,10 +331,14 @@ function ovHtml(st, D){
   </div>`;
 }
 const plural = n => (n % 10 === 1 && n % 100 !== 11) ? 'іграшка' : ([2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100)) ? 'іграшки' : 'іграшок';
-function prizeHtml(a, D, y){
+function prizeHtml(a, D, y, cnt = 0){
   if(!a){
-    return Date.now() < drawAtMs(y)
-      ? `<div class="adv-prize wait"><b>Зірка вже світиться!</b><span>Призи розіграють сьогодні о 7:00 — зазирни трохи пізніше.</span></div>`
+    if(nowMs() < drawAtMs(y))
+      return `<div class="adv-prize wait"><b>Зірка вже світиться!</b><span>Призи розіграють сьогодні о 7:00 — зазирни трохи пізніше.</span></div>`;
+    // Розіграш іде кілька хвилин (і має повтори до 10:00) — поки результату немає,
+    // дитину з іграшками не лякаємо «жодного віконця»
+    return cnt > 0
+      ? `<div class="adv-prize wait"><b>Зірка вже світиться!</b><span>Призи саме розігруються — зазирни за кілька хвилин.</span></div>`
       : `<div class="adv-prize wait"><b>Дякуємо, що були з нами!</b><span>Цього разу в календарі не відкрито жодного віконця.</span></div>`;
   }
   if(a.tier === 'none' || !a.prize){
@@ -351,9 +357,9 @@ async function onOvClick(e){
   if(e.target.closest('[data-act="close"]')) return closeAdvent();
   if(e.target.closest('[data-act="hang"]')){ st.ov.querySelector('.adv-rev')?.remove(); return reloadOv(); }
   const b = e.target.closest('[data-door]'); if(!b) return;
-  const n = Number(b.dataset.door), D = advDay(Date.now(), st.y);
+  const n = Number(b.dataset.door), D = advDay(nowMs(), st.y);
   if(n === 22){ st.ov.querySelector('.adv-prize')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if(!canOpen(n, D, Date.now() >= drawAtMs(st.y))) return showToast(n === DOORS && D === DOORS + 1 ? 'Розіграш уже відбувся — 21-ше віконце закрилося о 7:00' : 'Це віконце зараз не відкривається');
+  if(!canOpen(n, D, nowMs() >= drawAtMs(st.y))) return showToast(n === DOORS && D === DOORS + 1 ? 'Розіграш уже відбувся — 21-ше віконце закрилося о 7:00' : 'Це віконце зараз не відкривається');
   if(st.rec && st.rec['d' + n]) return;
   b.disabled = true;
   try{
@@ -368,12 +374,12 @@ async function onOvClick(e){
     }
     return showToast('Не вдалося відкрити: ' + (err.message || ''));
   }
-  st.rec = { ...(st.rec || {}), ['d' + n]: Date.now() };
+  st.rec = { ...(st.rec || {}), ['d' + n]: nowMs() };
   showReveal(st, n);
 }
 function showReveal(st, n){
   const cnt = countOpened(st.rec), tiers = { ...DEFAULT_TIERS, ...(st.cfg.tiers || {}) };
-  const h = tierHint(cnt, st.rec, advDay(Date.now(), st.y), tiers);
+  const h = tierHint(cnt, st.rec, advDay(nowMs(), st.y), tiers);
   const pct = Math.round(cnt / DOORS * 100);
   const mark = t => `<i class="adv-mark ${t}" style="left:${(tiers[t] / DOORS * 100).toFixed(1)}%"></i>`;
   const d = document.createElement('div');
@@ -402,11 +408,30 @@ export async function paintTeacherCard(){
   if(!email) return hide();
   const cfg = await readCfg();
   if(!isOn(cfg)) return hide();
-  const y = String(cfg.year), D = advDay(Date.now(), y);
-  if(D < 22 || D > 62) return hide();
+  const y = String(cfg.year), D = advDay(nowMs(), y);
+  if(D < 1 || D > 62) return hide();
   const ct = await val('class_teachers').catch(() => null) || {};
   const mine = Object.keys(ct).filter(c => String(ct[c] && ct[c].teacherEmail || '').toLowerCase() === email);
   if(!mine.length) return hide();
+  // До розіграшу — хто на що виходить у моєму класі
+  if(D < 22 || nowMs() < drawAtMs(y)){
+    const tiers = { ...DEFAULT_TIERS, ...(cfg.tiers || {}) };
+    const lists = {}, opens = {}; let failed = '';
+    for(const cls of mine){
+      try{
+        lists[cls] = await val(`students_list/${cls}`) || {};
+        opens[cls] = await val(`advent/${y}/open/${cls}`) || {};
+      }catch(err){ failed = err.message || 'немає доступу'; }
+    }
+    if(my !== tSeq) return;
+    box.hidden = false;
+    // Не змогли прочитати — так і кажемо, а не показуємо «усі на нулі»
+    box.innerHTML = `<div class="adv-tc"><div class="adv-tc-h"><b>🎄 Адвент · хто на що виходить</b><span>приз — 22 грудня</span></div>${failed
+      ? `<p class="adv-adm-note">Не вдалося прочитати дані класу (${escHtml(failed)}). Спробуйте пізніше або зверніться до адміністрації.</p>`
+      : progressHtml(progressRows(lists, opens, D, tiers), DOORS)}</div>`;
+    box.onchange = null;
+    return;
+  }
   const parts = [];
   for(const cls of mine){
     const aw = await val(`advent/${y}/award/${cls}`).catch(() => null) || {};
@@ -433,7 +458,7 @@ export async function paintTeacherCard(){
     cb.disabled = true;
     try{
       await update(ref(db, `advent/${y}/award/${cb.dataset.cls}/${cb.dataset.sid}`),
-        { given: cb.checked, givenAt: Date.now(), givenBy: auth.currentUser.email });
+        { given: cb.checked, givenAt: nowMs(), givenBy: auth.currentUser.email });
       paintTeacherCard();
     }catch(err){ cb.checked = !cb.checked; cb.disabled = false; showToast('Не вдалося зберегти: ' + (err.message || '')); }
   };
@@ -467,6 +492,43 @@ async function admLoad(){
   st.ov.querySelector('.adv-adm').onchange = admChange;
   st.ov.querySelector('.adv-adm').onclick = admClick;
 }
+// ХТО НА ЩО ВИХОДИТЬ (до розіграшу): по кожній дитині — скільки зібрано,
+// рівень зараз і найкращий, що ще досяжний (якщо не пропускати далі).
+// students: students_list; opens: advent/{рік}/open; D: день календаря.
+export function progressRows(students, opens, D, tiers, afterDraw = false){
+  const out = {};
+  for(const [cls, list] of Object.entries(students || {})){
+    if(!list || typeof list !== 'object') continue;
+    const rows = Object.entries(list).map(([sid, nm]) => {
+      const rec = opens && opens[cls] && opens[cls][sid];
+      const count = countOpened(rec);
+      // Після розіграшу нічого не «досяжне» — лише те, що є
+      const reach = afterDraw ? count : maxReachable(rec, D);
+      return { cls, sid, name: String(nm || sid), count, now: tierOf(count, tiers), best: tierOf(reach, tiers), reach };
+    }).sort((x, y) => (y.count - x.count) || x.name.localeCompare(y.name, 'uk'));
+    if(rows.length) out[cls] = rows;
+  }
+  return out;
+}
+export function progressSum(rows){
+  const s = { kids: 0, idle: 0, now: { gold: 0, silver: 0, bronze: 0, none: 0 }, best: { gold: 0, silver: 0, bronze: 0, none: 0 } };
+  for(const r of rows){ if(!r.count){ s.idle++; continue; } s.kids++; s.now[r.now]++; s.best[r.best]++; }
+  return s;
+}
+const TIER_ICON = { gold: '🥇', silver: '🥈', bronze: '🥉', none: '—' };
+function progressHtml(byCls, cnt){
+  const classes = Object.keys(byCls).sort((a, b) => parseInt(a.slice(6)) - parseInt(b.slice(6)));
+  return classes.map(cls => {
+    const rows = byCls[cls], sm = progressSum(rows);
+    const head = `${TIERS.map(t => sm.now[t] ? `${TIER_ICON[t]} ${sm.now[t]}` : '').filter(Boolean).join(' · ') || 'поки без рівня'}`;
+    return `<details class="adv-pg"><summary><b>${escHtml(clsLabel(cls))}</b><span>${head}</span><small>${sm.kids} із ${rows.length} беруть участь${sm.best.gold ? ` · на 🥇 ще можуть ${sm.best.gold}` : ''}</small></summary>
+      <div class="adv-pg-rows">${rows.filter(r => r.count).map(r => `<div class="adv-pg-r"><span data-no-i18n>${escHtml(r.name)}</span><span>${r.count} із ${cnt}</span>
+        <span class="adv-tier ${r.now}">${r.now === 'none' ? 'ще без рівня' : TIER_SHORT[r.now]}</span>
+        <span class="adv-pg-best">${r.best !== r.now ? `може: ${TIER_ICON[r.best]} ${TIER_SHORT[r.best]}` : r.best === 'gold' ? 'тримає золото' : 'вище вже не встигне'}</span></div>`).join('')
+        || '<p class="adv-adm-note">Ще ніхто не відкривав.</p>'}
+        ${sm.idle ? `<p class="adv-adm-note">Не відкривали жодного віконця: ${sm.idle}</p>` : ''}</div></details>`;
+  }).join('');
+}
 export function forecast(opens, tiers){
   const by = { gold: 0, silver: 0, bronze: 0, none: 0 }; let kids = 0;
   for(const list of Object.values(opens || {}))
@@ -486,7 +548,7 @@ export function shortage(prizes, tier, kids){
 function admHtml(st){
   const { cfg, y } = st, on = isOn(cfg);
   const tiers = { ...DEFAULT_TIERS, ...(cfg.tiers || {}) };
-  const D = advDay(Date.now(), y);
+  const D = advDay(nowMs(), y);
   const fc = forecast(st.opens, tiers);
   const todayOpened = D >= 1 && D <= DOORS
     ? Object.values(st.opens).reduce((s, l) => s + Object.values(l || {}).filter(r => r && r['d' + D]).length, 0) : 0;
@@ -498,7 +560,7 @@ function admHtml(st){
     for(const [sid, a] of Object.entries(list || {})) if(a) winners.push({ cls, sid, a, name: nameOfLocal(cls, sid) });
   winners.sort((p, q) => (parseInt(p.cls.slice(6)) - parseInt(q.cls.slice(6))) || p.name.localeCompare(q.name, 'uk'));
   const given = winners.filter(w => w.a.given).length, withPrize = winners.filter(w => w.a.prize).length;
-  const canDraw = on && Date.now() >= drawAtMs(y);
+  const canDraw = on && nowMs() >= drawAtMs(y);
   return `
   <div class="adv-adm-h"><h3>🎄 Адвент-календар ${escHtml(y)}</h3><button type="button" class="adv-adm-x" data-a="close" aria-label="Закрити">✕</button></div>
   <p class="adv-adm-sub">Віконця 1–22 грудня · розіграш 22 грудня о 7:00 · класні керівники вручають того ж дня.</p>
@@ -509,6 +571,11 @@ function admHtml(st){
     <div><b>${fc.gold} · ${fc.silver} · ${fc.bronze}</b><span>зараз на рівнях з / с / б</span></div>
     <div><b>${withPrize ? `${given} / ${withPrize}` : '—'}</b><span>призів вручено</span></div>
   </div>
+  ${D >= 1 && !winners.length ? (() => { const pg = progressRows(st.students, st.opens, D, tiers, nowMs() >= drawAtMs(y)), all = Object.values(pg).flat(), sm = progressSum(all);
+    return `<section class="adv-adm-sec"><h4>Хто на що виходить</h4>
+    <p class="adv-adm-note">Зараз: 🥇 ${sm.now.gold} · 🥈 ${sm.now.silver} · 🥉 ${sm.now.bronze}. Якщо далі не пропускати, можуть дійти до: 🥇 ${sm.best.gold} · 🥈 ${sm.best.silver} · 🥉 ${sm.best.bronze}. Це верхня межа для закупівлі — остаточно буде 22 грудня о 7:00.</p>
+    <div class="adv-adm-tools"><button type="button" class="ui-btn ui-btn-2" data-a="pg-csv">⬇️ CSV прогресу</button></div>
+    ${progressHtml(pg, DOORS)}</section>`; })() : ''}
   <section class="adv-adm-sec"><h4>Рівні — скільки іграшок треба (із ${DOORS})</h4>
     <div class="adv-adm-tiers">${TIERS.map(t => `<label><i class="adv-dot ${t}"></i>${TIER_SHORT[t]} — від <input type="number" min="1" max="21" value="${tiers[t]}" data-tier="${t}" aria-label="${TIER_SHORT[t]}: від скількох іграшок"></label>`).join('')}</div>
     <p class="adv-adm-note">Менше бронзового порогу — без призу, але з подякою. Пороги мають іти за спаданням: золотий &gt; срібний &gt; бронзовий.</p>
@@ -548,13 +615,16 @@ async function saveCfg(patch){
   const st = adm; const y = st.cfg.year ? String(st.cfg.year) : adventYear();
   const next = { enabled: !!st.cfg.enabled, year: y, start: startMs(y), tiers: { ...DEFAULT_TIERS, ...(st.cfg.tiers || {}) }, ...patch };
   await set(ref(db, 'advent_cfg'), next);
-  cfgCache = next; cfgAt = Date.now();
+  cfgCache = next; cfgAt = nowMs();
 }
 async function admChange(e){
   const st = adm; if(!st) return;
   const t = e.target;
   try{
     if(t.dataset.a === 'enabled'){
+      const Dn = advDay(nowMs(), st.y);
+      if(!t.checked && isOn(st.cfg) && Dn >= 1 && Dn <= 22
+        && !confirm('Вимкнути адвент-календар зараз?\n\nПоки він вимкнений, діти не зможуть відкривати віконця — пропущені дні потім не відкрити.')){ t.checked = true; return; }
       // Вмикаємо — завжди на поточний рік (минулорічний календар не підхопиться)
       await saveCfg(t.checked ? { enabled: true, year: adventYear(), start: startMs(adventYear()) } : { enabled: false });
       showToast(t.checked ? '🎄 Адвент-календар увімкнено' : 'Адвент-календар вимкнено');
@@ -610,7 +680,7 @@ async function admClick(e){
       p.qty = q; p.left = q;
     }
     if(!p.note) delete p.note;
-    const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const id = 'p' + nowMs().toString(36) + Math.random().toString(36).slice(2, 6);
     try{ await set(ref(db, `advent_prizes/${id}`), p); showToast('Приз додано'); admLoad(); }
     catch(err){ showToast('Не вдалося додати: ' + (err.message || '')); }
     return;
@@ -620,6 +690,19 @@ async function admClick(e){
     if(!confirm(`Видалити приз «${st.prizes[id]?.name || ''}»? Уже розіграні не зміняться.`)) return;
     try{ await set(ref(db, `advent_prizes/${id}`), null); admLoad(); }
     catch(err){ showToast('Не вдалося видалити: ' + (err.message || '')); }
+    return;
+  }
+  if(a === 'pg-csv'){
+    const tiers = { ...DEFAULT_TIERS, ...(st.cfg.tiers || {}) }, D = advDay(nowMs(), st.y);
+    const pg = progressRows(st.students, st.opens, D, tiers, nowMs() >= drawAtMs(st.y));
+    const rows = [['Клас', 'Учень', 'Іграшок', 'Рівень зараз', 'Може дійти до']];
+    for(const cls of Object.keys(pg).sort((x, y2) => parseInt(x.slice(6)) - parseInt(y2.slice(6))))
+      for(const r of pg[cls]) if(r.count) rows.push([clsLabel(cls), r.name, r.count, TIER_SHORT[r.now], TIER_SHORT[r.best]]);
+    const cell = v => { const t = String(v); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = `advent-${st.y}-progres.csv`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
     return;
   }
   if(a === 'csv'){
@@ -671,7 +754,7 @@ let who = '';
 function watchUser(){
   const u = currentUserData;
   // День (за Варшавою, у грудні UTC+1) — у ключі: після опівночі картка «Віконце №N» оновиться сама
-  const key = u ? `${u.email || ''}|${u.role || ''}|${u.class || ''}|${u.studentName || ''}|${Math.floor((Date.now() + 3600000) / DAY)}` : '';
+  const key = u ? `${u.email || ''}|${u.role || ''}|${u.class || ''}|${u.studentName || ''}|${Math.floor((nowMs() + 3600000) / DAY)}` : '';
   if(key !== who){ who = key; if(key) paintAll(); }
 }
 setInterval(watchUser, 3000);
