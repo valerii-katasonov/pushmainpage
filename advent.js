@@ -35,6 +35,8 @@ import { db, auth, currentUserData, sidOf, nameOf, showToast, escHtml } from './
 let tOff = 0;
 try{ onValue(ref(db, '.info/serverTimeOffset'), s => { tOff = Number(s && s.val()) || 0; }); }catch(e){}
 export const nowMs = () => Date.now() + tOff;
+// Час екрана ялинки: у демо — уявний день, обраний директором
+const stNow = st => st && st.demo ? st.demo.now : nowMs();
 
 // ── Календар і рівні (чисті функції — перевіряються в tests-advent.mjs) ──
 export const DAY = 86400000;
@@ -272,7 +274,8 @@ function closeAdvent(){
 window.closeAdvent = closeAdvent;
 async function reloadOv(){
   const st = ovState; if(!st) return;
-  const D = advDay(nowMs(), st.y);
+  const D = advDay(stNow(st), st.y);
+  if(st.demo){ st.award = D >= 22 ? demoAward(st) : null; st.bonusGiven = {}; st.ov.innerHTML = demoBar(st, D) + ovHtml(st, D); return; }
   st.rec = await val(`advent/${st.y}/open/${st.kid.cls}/${st.kid.sid}`).catch(() => null) || {};
   st.award = D >= 22 ? await val(`advent/${st.y}/award/${st.kid.cls}/${st.kid.sid}`).catch(() => null) : null;
   st.bonusGiven = bonusList(st.cfg).length ? await val(`advent/${st.y}/bonus_given/${st.kid.cls}/${st.kid.sid}`).catch(() => null) || {} : {};
@@ -285,7 +288,7 @@ function ovHtml(st, D){
   const cnt = countOpened(rec);
   const doors = [];
   for(let n = 1; n <= 22; n++){
-    const s = doorState(n, D, rec && typeof rec['d' + n] === 'number', nowMs() >= drawAtMs(st.y));
+    const s = doorState(n, D, rec && typeof rec['d' + n] === 'number', stNow(st) >= drawAtMs(st.y));
     let inner = s === 'opened' ? `${ornamentSvg(n)}<small>${n}</small>`
       : s === 'today' ? `<b>${n}</b><small>сьогодні</small>`
       : s === 'catchup' ? `<b>${n}</b><small>встигни</small>`
@@ -306,12 +309,12 @@ function ovHtml(st, D){
   if(D >= 1 && D <= DOORS && !(rec && rec['d' + D]))
     banner += `<div class="adv-banner"><span><small>${D} ГРУДНЯ</small><b>${bonusOf(cfg, D) ? `🎁 У віконці №${D} сьогодні ще й сюрприз!` : `Нова іграшка чекає у віконці №${D}`}</b></span><button type="button" class="adv-go" data-door="${D}">Відкрити</button></div>`;
   // 22-го 21-ше віконце — лише до розіграшу (7:00), далі воно закрите й у правилах бази
-  if(D >= 2 && D - 1 <= DOORS && !(rec && rec['d' + (D - 1)]) && canOpen(D - 1, D, nowMs() >= drawAtMs(st.y))){
+  if(D >= 2 && D - 1 <= DOORS && !(rec && rec['d' + (D - 1)]) && canOpen(D - 1, D, stNow(st) >= drawAtMs(st.y))){
     banner += `<button type="button" class="adv-late" data-door="${D - 1}"><span>Учорашнє віконце №${D - 1} ще можна відкрити — лише сьогодні${D === 22 ? ', до 7:00' : ''}</span><b>Встигнути</b></button>`;
   }
   if(D >= 22) banner += prizeHtml(st.award, D, st.y, cnt);
   const myBonus = bonusList(cfg).filter(b => rec && typeof rec['d' + b.n] === 'number');
-  if(myBonus.length) banner += `<div class="adv-bonus-my"><b>🎁 Твої сюрпризи</b>${myBonus.map(b => `<span><i>${b.n} грудня</i> ${escHtml(b.name)}${b.note ? ` <small>${escHtml(b.note)}</small>` : ''}<em>${st.bonusGiven && st.bonusGiven['d' + b.n] ? '✓ вручено' : 'забери в класного керівника'}</em></span>`).join('')}</div>`;
+  if(myBonus.length) banner += `<div class="adv-bonus-my"><b>🎁 Твої сюрпризи</b>${myBonus.map(b => `<span><i>${b.n} грудня</i> ${escHtml(bonusPick(b, st.y, kid.sid))}${b.note ? ` <small>${escHtml(b.note)}</small>` : ''}<em>${st.bonusGiven && st.bonusGiven['d' + b.n] ? '✓ вручено' : 'забери в класного керівника'}</em></span>`).join('')}</div>`;
   const h = tierHint(cnt, rec, D, tiers);
   const rank = t => t === 'none' ? 3 : TIERS.indexOf(t);
   const tierRows = TIERS.map(t => `<li class="${h.now === t ? 'now' : ''}"><i class="adv-dot ${t}"></i><span>${TIER_LABEL[t]}</span><em>${t === 'gold' ? `усі ${tiers.gold}` : `від ${tiers[t]}`}</em></li>`).join('');
@@ -321,7 +324,7 @@ function ovHtml(st, D){
   return `<div class="adv-wrap">
     <header class="adv-head">
       <button type="button" class="adv-x" aria-label="Закрити адвент-календар" data-act="close">✕</button>
-      <span class="adv-title"><b>Адвент-календар</b><small>${escHtml(kid.name)} · ${escHtml(clsLabel(kid.cls))}</small></span>
+      <span class="adv-title"><b>Адвент-календар</b><small>${escHtml(kid.name)} · ${escHtml(kid.label || clsLabel(kid.cls))}</small></span>
       <span class="adv-count"><b>${cnt}</b><small>з ${DOORS} на ялинці</small></span>
     </header>
     ${treeHtml(rec, D >= 22)}
@@ -333,7 +336,22 @@ function ovHtml(st, D){
       <ul>${tierRows}</ul>${hint}
       <p class="adv-small">Забув відкрити — є ще наступний день. Приз вручить класний керівник 22 грудня.</p>
     </section>
+    ${rulesHtml(cfg, tiers, cnt === 0)}
   </div>`;
+}
+// 📜 Повні правила — для дітей і батьків (при першому заході розгорнуті)
+export function rulesHtml(cfg, tiers, open){
+  const days = bonusList(cfg).map(b => b.n);
+  const dates = days.length ? days.join(', ').replace(/, (\d+)$/, ' і $1') + ' грудня' : '';
+  return `<details class="adv-rules"${open ? ' open' : ''}><summary>📜 Правила календаря</summary><ol>
+    <li><b>Щодня з 1 по 21 грудня</b> відкривається нове віконце з іграшкою для ялинки.</li>
+    <li><b>Пропустили день?</b> Віконце можна відкрити ще й наступного дня. Потім воно закривається. Останнє, 21-ше, — до 7:00 22 грудня.</li>
+    <li><b>Ялинка одна на дитину.</b> Відкривати може і дитина, і будь-хто з батьків — іграшка зараховується один раз.</li>
+    <li><b>У кожному віконці — добре діло на день.</b> Це не обовʼязково, просто для гарного настрою.</li>
+    ${dates ? `<li><b>🎁 ${escHtml(dates)}</b> у віконці ще й сюрприз від школи. Його отримує кожен, хто відкрив це віконце (у свій день або наступного)${bonusList(cfg).some(b => b.opts.length) ? ', а який саме — випадає кожному свій' : ''}. Забрати — в класного керівника.</li>` : ''}
+    <li><b>22 грудня о 7:00</b> засвітиться зірка й підсумуються іграшки: 🥇 усі ${tiers.gold} — золотий, 🥈 від ${tiers.silver} — срібний, 🥉 від ${tiers.bronze} — бронзовий приз. Який саме подарунок — випадає з подарунків свого рівня.</li>
+    <li><b>Приз вручає класний керівник.</b> Менше ${tiers.bronze} іграшок — без призу, але з подякою за участь.</li>
+  </ol></details>`;
 }
 const plural = n => (n % 10 === 1 && n % 100 !== 11) ? 'іграшка' : ([2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100)) ? 'іграшки' : 'іграшок';
 function prizeHtml(a, D, y, cnt = 0){
@@ -360,12 +378,14 @@ function prizeHtml(a, D, y, cnt = 0){
 async function onOvClick(e){
   const st = ovState; if(!st) return;
   if(e.target.closest('[data-act="close"]')) return closeAdvent();
+  if(st.demo && demoClick(st, e)) return;
   if(e.target.closest('[data-act="hang"]')){ st.ov.querySelector('.adv-rev')?.remove(); return reloadOv(); }
   const b = e.target.closest('[data-door]'); if(!b) return;
-  const n = Number(b.dataset.door), D = advDay(nowMs(), st.y);
+  const n = Number(b.dataset.door), D = advDay(stNow(st), st.y);
   if(n === 22){ st.ov.querySelector('.adv-prize')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  if(!canOpen(n, D, nowMs() >= drawAtMs(st.y))) return showToast(n === DOORS && D === DOORS + 1 ? 'Розіграш уже відбувся — 21-ше віконце закрилося о 7:00' : 'Це віконце зараз не відкривається');
+  if(!canOpen(n, D, stNow(st) >= drawAtMs(st.y))) return showToast(n === DOORS && D === DOORS + 1 ? 'Розіграш уже відбувся — 21-ше віконце закрилося о 7:00' : 'Це віконце зараз не відкривається');
   if(st.rec && st.rec['d' + n]) return;
+  if(st.demo){ st.rec = { ...(st.rec || {}), ['d' + n]: stNow(st) }; return showReveal(st, n); }
   b.disabled = true;
   try{
     await set(ref(db, `advent/${st.y}/open/${st.kid.cls}/${st.kid.sid}/d${n}`), serverTimestamp());
@@ -382,9 +402,68 @@ async function onOvClick(e){
   st.rec = { ...(st.rec || {}), ['d' + n]: nowMs() };
   showReveal(st, n);
 }
+// ═══════════ ДЕМО ДЛЯ ДИРЕКТОРА: показати, як це бачать діти ═══════════
+// Та сама ялинка, але нічого не пишемо в базу: уявний учень, уявний день,
+// віконця відкриваються лише в памʼяті. Сюрпризи, рівні й призи — справжні з налаштувань.
+export const demoNow = (y, d) => d >= 22 ? drawAtMs(y) + 3 * 3600000 : startMs(y) + (d - 1) * DAY + 10 * 3600000;
+window.openAdventDemo = async function(){
+  const cfg = await readCfg(true).catch(() => ({})) || {};
+  const y = cfg.year ? String(cfg.year) : adventYear();
+  const prizes = await val('advent_prizes').catch(() => null) || {};
+  const real = advDay(nowMs(), y), d = real >= 1 && real <= 22 ? real : 1;
+  document.querySelectorAll('.adv-ov').forEach(x => x.remove());
+  const ov = document.createElement('div');
+  ov.className = 'adv-ov adv-demo';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Адвент-календар — демонстрація');
+  document.body.appendChild(ov);
+  document.body.classList.add('adv-open');
+  ovState = { ov, cfg, y, rec: {}, award: null, prizes,
+              // Щоразу інший уявний учень — і різні варіанти сюрпризів у показі
+              kid: { cls: 'demo', sid: 'demo-' + Math.random().toString(36).slice(2, 8), name: 'Учень (приклад)', label: 'демонстрація' },
+              demo: { now: demoNow(y, d), d } };
+  ov.addEventListener('click', onOvClick);
+  ov.addEventListener('change', e => {
+    const s = e.target.closest('[data-demo="day"]'); const st = ovState; if(!s || !st || !st.demo) return;
+    st.demo.d = Number(s.value); st.demo.now = demoNow(st.y, st.demo.d);
+    // Віконця «з майбутнього» прибираємо, щоб ялинка лишалася правдоподібною
+    for(const k of Object.keys(st.rec)) if(Number(k.slice(1)) > st.demo.d) delete st.rec[k];
+    reloadOv();
+  });
+  ov.addEventListener('keydown', e => { if(e.key === 'Escape') closeAdvent(); });
+  await reloadOv();
+};
+function demoBar(st, D){
+  const d = st.demo.d;
+  return `<div class="adv-demo-bar" role="region" aria-label="Керування демонстрацією">
+    <span><b>👀 Демонстрація</b> — так бачать діти й батьки. Нічого не зберігається.</span>
+    <label>День <select data-demo="day" aria-label="Уявний день">${Array.from({ length: 22 }, (_, i) => i + 1).map(n => `<option value="${n}"${n === d ? ' selected' : ''}>${n} грудня${n === 22 ? ' · приз' : ''}</option>`).join('')}</select></label>
+    <button type="button" data-demo="fill">🎄 Заповнити</button>
+    <button type="button" data-demo="clear">↺ Очистити</button>
+  </div>`;
+}
+function demoClick(st, e){
+  const b = e.target.closest('[data-demo]'); if(!b) return false;
+  const a = b.dataset.demo, d = st.demo.d;
+  if(a === 'fill'){ for(let n = 1; n < Math.min(d, DOORS + 1); n++) st.rec['d' + n] = st.demo.now; reloadOv(); }
+  if(a === 'clear'){ st.rec = {}; reloadOv(); }
+  return true;
+}
+// Приз у демо — справжній список призів, рівень — за зібраним
+function demoAward(st){
+  const cnt = countOpened(st.rec), tier = tierOf(cnt, st.cfg.tiers);
+  // Той самий результат, поки не змінилася кількість іграшок (інакше приз «стрибав» би)
+  if(st.demo.aw && st.demo.aw.count === cnt) return st.demo.aw;
+  return (st.demo.aw = demoPick(st, cnt, tier));
+}
+function demoPick(st, cnt, tier){
+  if(tier === 'none') return { tier, count: cnt };
+  const pool = Object.values(st.prizes || {}).filter(p => p && p.tier === tier && p.name);
+  const p = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+  return { tier, count: cnt, prize: p ? p.name : '', note: p && p.note ? p.note : '' };
+}
 function showReveal(st, n){
   const cnt = countOpened(st.rec), tiers = { ...DEFAULT_TIERS, ...(st.cfg.tiers || {}) };
-  const h = tierHint(cnt, st.rec, advDay(nowMs(), st.y), tiers);
+  const h = tierHint(cnt, st.rec, advDay(stNow(st), st.y), tiers);
   const pct = Math.round(cnt / DOORS * 100);
   const mark = t => `<i class="adv-mark ${t}" style="left:${(tiers[t] / DOORS * 100).toFixed(1)}%"></i>`;
   const d = document.createElement('div');
@@ -394,7 +473,7 @@ function showReveal(st, n){
     <div class="adv-rev-orn">${ornamentSvg(n)}</div>
     <span class="adv-rev-new">Нова іграшка!</span>
     <h3>${escHtml(ORN_NAMES[n - 1])}</h3>
-    ${bonusOf(st.cfg, n) ? `<div class="adv-bonus-rev"><small>🎁 А ЩЕ — СЮРПРИЗ!</small><b>${escHtml(bonusOf(st.cfg, n).name)}</b>${bonusOf(st.cfg, n).note ? `<span>${escHtml(bonusOf(st.cfg, n).note)}</span>` : ''}<em>Забери в класного керівника</em></div>` : ''}
+    ${bonusOf(st.cfg, n) ? `<div class="adv-bonus-rev"><small>🎁 А ЩЕ — СЮРПРИЗ!</small><b>${escHtml(bonusPick(bonusOf(st.cfg, n), st.y, st.kid.sid))}</b>${bonusOf(st.cfg, n).note ? `<span>${escHtml(bonusOf(st.cfg, n).note)}</span>` : ''}<em>Забери в класного керівника</em></div>` : ''}
     <div class="adv-deed"><small>ДОБРА СПРАВА НА СЬОГОДНІ</small><span>${escHtml(KIND_DEEDS[n - 1])}</span></div>
     <div class="adv-prog"><span>На ялинці ${cnt} із ${DOORS}</span><span>${h.now === 'none' ? 'поки без призу' : TIER_LABEL[h.now].toLowerCase()}</span></div>
     <div class="adv-bar" role="img" aria-label="Зібрано ${cnt} із ${DOORS}"><i style="width:${pct}%"></i>${mark('bronze')}${mark('silver')}</div>
@@ -438,7 +517,7 @@ export async function paintTeacherCard(){
   }else{
     // 🎁 Кому сьогодні (і раніше) вручити сюрприз
     for(const cls of mine){
-      const h = bonusTeacherHtml(cls, bonus, lists[cls], opens[cls], given[cls]);
+      const h = bonusTeacherHtml(cls, bonus, lists[cls], opens[cls], given[cls], y);
       if(h) parts.push(h);
     }
     if(before){
@@ -479,14 +558,14 @@ export async function paintTeacherCard(){
   };
 }
 // 🎁 Блок класного керівника: по кожному сюрпризу — хто відкрив те віконце, галочка «вручено»
-function bonusTeacherHtml(cls, bonus, list, opens, given){
+function bonusTeacherHtml(cls, bonus, list, opens, given, y){
   if(!bonus.length) return '';
   const blocks = bonus.slice().reverse().map(b => {
     const rows = bonusWinners(list, opens, b.n);
     const done = rows.filter(r => given && given[r.sid] && given[r.sid]['d' + b.n]).length;
-    return `<details class="adv-pg adv-bn"${done < rows.length ? ' open' : ''}><summary><b>🎁 ${b.n} грудня · ${escHtml(b.name)}</b><span>вручено ${done} із ${rows.length}</span>${b.note ? `<small>${escHtml(b.note)}</small>` : ''}</summary>
+    return `<details class="adv-pg adv-bn"${done < rows.length ? ' open' : ''}><summary><b>🎁 ${b.n} грудня · ${escHtml(b.opts.length ? b.opts.join(' / ') : b.name)}</b><span>вручено ${done} із ${rows.length}</span>${b.note ? `<small>${escHtml(b.note)}</small>` : ''}</summary>
       <div class="adv-pg-rows">${rows.length ? rows.map(r => `<label class="adv-tc-row"><input type="checkbox" ${given && given[r.sid] && given[r.sid]['d' + b.n] ? 'checked' : ''} data-cls="${escHtml(cls)}" data-sid="${escHtml(r.sid)}" data-bonus="d${b.n}">
-        <span><b data-no-i18n>${escHtml(r.name)}</b></span></label>`).join('') : '<p class="adv-adm-note">Віконце цього дня ще ніхто не відкрив.</p>'}</div></details>`;
+        <span><b data-no-i18n>${escHtml(r.name)}</b>${b.opts.length ? `<small>${escHtml(bonusPick(b, y, r.sid))}</small>` : ''}</span></label>`).join('') : '<p class="adv-adm-note">Віконце цього дня ще ніхто не відкрив.</p>'}</div></details>`;
   }).join('');
   return `<div class="adv-tc"><div class="adv-tc-h"><b>🎁 Сюрпризи адвенту · ${escHtml(clsLabel(cls))}</b><span>кожному, хто відкрив віконце</span></div>${blocks}</div>`;
 }
@@ -524,11 +603,25 @@ async function admLoad(){
 // хто відкрив віконце N (у свій день або наздогнавши наступного).
 export function bonusList(cfg){
   return Object.entries((cfg && cfg.bonus) || {})
-    .map(([k, v]) => ({ n: Number(String(k).slice(1)), name: String((v && v.name) || ''), note: String((v && v.note) || '') }))
+    .map(([k, v]) => ({ n: Number(String(k).slice(1)), name: String((v && v.name) || ''), note: String((v && v.note) || ''), opts: splitOpts(v && v.opts) }))
     .filter(b => b.n >= 1 && b.n <= DOORS && b.name)
-    .sort((a, b) => a.n - b.n);
+    .sort((a, b) => a.n - b.n)
+    // k — порядковий номер серед сюрпризів із варіантами (для чергування)
+    .map((b, i, all) => ({ ...b, k: all.slice(0, i).filter(x => x.opts.length).length }));
 }
 export const bonusOf = (cfg, n) => bonusList(cfg).find(b => b.n === n) || null;
+// Варіанти: opts = "Місце мрії|+3 бали|Таємна пошта" (у полі — через / ; або |; кома — частина назви)
+export const splitOpts = v => String(v || '').split(/[|\/;\n]/).map(x => x.trim()).filter(Boolean).slice(0, 6);
+// Кожній дитині — свій варіант: випадковий старт (FNV-1a від року й учня), далі по колу.
+// Тож за три пʼятниці з трьома варіантами дитина отримає кожен по разу, без повторів.
+// Сталий: той самий у дитини, батьків і вчителя; нічого не пишемо в базу.
+export function bonusPick(b, y, sid){
+  if(!b) return '';
+  if(!b.opts || !b.opts.length) return b.name;
+  let h = 2166136261; const key = `${y}|${sid}`;
+  for(let i = 0; i < key.length; i++){ h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return b.opts[(h + (b.k || 0)) % b.opts.length];
+}
 export function bonusWinners(list, opens, n){
   return Object.entries(list || {})
     .filter(([sid]) => opens && opens[sid] && typeof opens[sid]['d' + n] === 'number')
@@ -605,11 +698,20 @@ function bonusAdmHtml(st){
       if(r && typeof r['d' + n] === 'number'){ got++; if(st.bonusGiven?.[cls]?.[sid]?.['d' + n]) done++; }
     return got ? `відкрили ${got} · вручено ${done}` : '';
   };
+  // Скільки якого варіанта випало (для закупівлі/підготовки)
+  const split = b => {
+    if(!b.opts.length) return '';
+    const c = Object.fromEntries(b.opts.map(o => [o, 0]));
+    for(const l of Object.values(st.opens || {})) for(const [sid, r] of Object.entries(l || {}))
+      if(r && typeof r['d' + b.n] === 'number') c[bonusPick(b, st.y, sid)]++;
+    return Object.values(c).some(Boolean) ? ' · ' + Object.entries(c).map(([o, k]) => `${escHtml(o)}: ${k}`).join(', ') : '';
+  };
   return `${list.length ? `<div class="adv-adm-pz">${list.map(b => `<div class="adv-adm-row adv-bn-row" data-bn="${b.n}">
       <select data-b="n" aria-label="День"${b.n <= D ? ' disabled title="Цей день уже настав — перенести не можна"' : ''}>${dayOpt(b.n)}</select>
       <input data-b="name" maxlength="60" value="${escHtml(b.name)}" placeholder="Назва сюрпризу" aria-label="Назва сюрпризу">
       <input data-b="note" maxlength="80" value="${escHtml(b.note)}" placeholder="Примітка (необовʼязково)" aria-label="Примітка">
-      <span class="lf">${stat(b.n)}</span>
+      <input data-b="opts" maxlength="150" value="${escHtml(b.opts.join(' / '))}" placeholder="Кожному випадково: варіанти через / (необовʼязково)" aria-label="Варіанти: кожній дитині випадково один"${b.n <= D ? ' disabled title="Цей день уже настав — варіанти змінювати не можна"' : ''}>
+      <span class="lf">${stat(b.n)}${split(b)}</span>
       <button type="button" class="del" data-a="bn-del" aria-label="Прибрати сюрприз ${b.n} грудня">✕</button></div>`).join('')}</div>`
     : `<p class="adv-adm-note">Сюрпризів ще немає.</p>`}
     <div class="adv-adm-tools"><button type="button" class="ui-btn ui-btn-2" data-a="bn-add">+ Сюрприз</button>
@@ -634,6 +736,7 @@ function admHtml(st){
   return `
   <div class="adv-adm-h"><h3>🎄 Адвент-календар ${escHtml(y)}</h3><button type="button" class="adv-adm-x" data-a="close" aria-label="Закрити">✕</button></div>
   <p class="adv-adm-sub">Віконця 1–22 грудня · розіграш 22 грудня о 7:00 · класні керівники вручають того ж дня.</p>
+  <button type="button" class="ui-btn ui-btn-2 adv-demo-btn" data-a="demo">👀 Показати, як бачать діти (демо)</button>
   <label class="adv-adm-on"><input type="checkbox" data-a="enabled" ${on ? 'checked' : ''}> <span><b>Увімкнено</b> — картка зʼявиться в батьків і учнів за тиждень до старту</span></label>
   <div class="adv-adm-stats">
     <div><b>${fc.kids}</b><span>беруть участь</span></div>
@@ -647,7 +750,7 @@ function admHtml(st){
     <div class="adv-adm-tools"><button type="button" class="ui-btn ui-btn-2" data-a="pg-csv">⬇️ CSV прогресу</button></div>
     ${progressHtml(pg, DOORS)}</section>`; })() : ''}
   <section class="adv-adm-sec"><h4>🎁 Сюрпризи у віконцях</h4>
-    <p class="adv-adm-note">Отримує кожен, хто відкрив віконце цього дня (або наздогнав наступного). Дитина бачить сюрприз, щойно відкриє віконце; класний керівник — список, кому вручити.</p>
+    <p class="adv-adm-note">Отримує кожен, хто відкрив віконце цього дня (або наздогнав наступного). Дитина бачить сюрприз, щойно відкриє віконце; класний керівник — список, кому вручити. Якщо вписати кілька варіантів через «/», кожній дитині випаде свій — випадково, а в наступні такі пʼятниці по черзі інші, без повторів.</p>
     ${bonusAdmHtml(st)}
   </section>
   <section class="adv-adm-sec"><h4>Рівні — скільки іграшок треба (із ${DOORS})</h4>
@@ -721,7 +824,7 @@ async function admChange(e){
     }
     const brow = t.closest('.adv-bn-row');
     if(brow && t.dataset.b){
-      const old = Number(brow.dataset.bn), cur = bonusOf(st.cfg, old) || { name: '', note: '' };
+      const old = Number(brow.dataset.bn), cur = bonusOf(st.cfg, old) || { name: '', note: '', opts: [] };
       const n = t.dataset.b === 'n' ? Number(t.value) : old;
       if(t.dataset.b === 'n' && n !== old && bonusOf(st.cfg, n)){ t.value = old; return showToast(`На ${n} грудня сюрприз уже є`); }
       const today = advDay(nowMs(), st.y);
@@ -729,7 +832,11 @@ async function admChange(e){
       const name = (t.dataset.b === 'name' ? t.value : cur.name).trim().slice(0, 60);
       const note = (t.dataset.b === 'note' ? t.value : cur.note).trim().slice(0, 80);
       if(!name){ t.value = cur.name; return showToast('Вкажіть назву сюрпризу'); }
-      const patch = { [`advent_cfg/bonus/d${n}`]: note ? { name, note } : { name } };
+      const opts = (t.dataset.b === 'opts' ? splitOpts(t.value) : cur.opts).map(o => o.slice(0, 40));
+      if(opts.length === 1){ t.value = cur.opts.join(' / '); return showToast('Для випадкового вибору потрібно хоча б 2 варіанти'); }
+      if(t.dataset.b === 'opts' && old <= advDay(nowMs(), st.y)){ t.value = cur.opts.join(' / '); return showToast('Цей день уже настав — варіанти змінювати не можна'); }
+      const rec = { name }; if(note) rec.note = note; if(opts.length) rec.opts = opts.join('|');
+      const patch = { [`advent_cfg/bonus/d${n}`]: rec };
       if(n !== old) patch[`advent_cfg/bonus/d${old}`] = null;
       await update(ref(db), patch);
       showToast('Збережено'); cfgCache = null;
@@ -761,6 +868,7 @@ async function admClick(e){
   const b = e.target.closest('[data-a]'); if(!b || b.tagName === 'INPUT') return;
   const a = b.dataset.a;
   if(a === 'close'){ st.ov.remove(); adm = null; return; }
+  if(a === 'demo') return window.openAdventDemo();
   if(a === 'add'){
     const box = b.closest('.adv-adm-add'), f = k => box.querySelector(`[data-n="${k}"]`).value.trim();
     const name = f('name').slice(0, 80);
