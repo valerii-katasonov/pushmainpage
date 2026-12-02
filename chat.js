@@ -351,6 +351,7 @@ window.selectChatThread = async function(chatId){
   currentChatId = chatId;
   clearChatPhoto();
   markChatSeen(chatId);
+  hideNewMsg(chatId);
   setTimeout(()=>{ if(window.watchUnread) window.watchUnread(); }, 0);
   document.getElementById('chat-list-view').style.display = 'none';
   document.getElementById('chat-detail-view').style.display = 'flex';
@@ -901,7 +902,7 @@ export async function broadcastToParents(keys, text){
       const id = await ensureDirectChat(raw);
       const ts = Date.now();
       await push(ref(db, `chats/${id}/messages`), { from: me, fromName, text, time: ts, read: false });
-      await update(ref(db, `chats/${id}`), { lastMsg: { from: me, text: text.slice(0, 120), ts } }).catch(() => {});
+      await update(ref(db, `chats/${id}`), { lastMsg: { from: me, fromName: String(fromName).slice(0, 80), text: text.slice(0, 120), ts } }).catch(() => {});
       out.sent++; delivered.push(raw);
     }catch(e){
       console.warn('Розсилка: не доставлено', raw, e.message);
@@ -947,7 +948,7 @@ window.sendInboxMessage = async function(){
     // Якщо зліпок не запишеться, повідомлення все одно піде, але значок
     // непрочитаних у співрозмовника не зʼявиться — мовчати про це не варто.
     await update(ref(db, `chats/${currentChatId}`), {
-      lastMsg: { from: myKey(), text: (img ? '📷 ' + (text || 'Фото') : text).slice(0,120), ts }
+      lastMsg: { from: myKey(), fromName: nm.slice(0, 80), text: (img ? '📷 ' + (text || 'Фото') : text).slice(0,120), ts }
     }).catch(e => console.warn('lastMsg не оновлено:', e.message));
     input.value = ''; input.style.height = 'auto';
     clearChatPhoto();
@@ -1246,6 +1247,10 @@ function paintBadge(n){
     el.textContent = n > 99 ? '99+' : String(n);
     el.classList.toggle('show', n > 0);
   });
+  // Кнопка «Повідомлення» пульсує, поки є непрочитане
+  document.querySelectorAll('[data-chatbtn]').forEach(b => b.classList.toggle('chat-unread', n > 0));
+  // Число на іконці застосунку (встановлений портал на телефоні / компʼютері)
+  try{ if(navigator.setAppBadge){ n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } }catch(e){}
   // Значок у заголовку вкладки браузера — щоб було видно з іншої вкладки
   const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
   document.title = n > 0 ? `(${n > 99 ? '99+' : n}) ${base}` : base;
@@ -1254,7 +1259,8 @@ export function watchUnread(){
   if(!auth.currentUser) return;
   if(badgeListUnsub) badgeListUnsub();
   badgeUnsub.forEach(u=>u()); badgeUnsub = [];
-  const last = {};
+  const last = {}, loaded = new Set();
+  let summaryShown = false, expected = 0;
   const recount = () => {
     const seen = seenMap();
     let n = 0;
@@ -1268,16 +1274,95 @@ export function watchUnread(){
   badgeListUnsub = onValue(ref(db, `user_chats/${myKey()}`), snap => {
     badgeUnsub.forEach(u=>u()); badgeUnsub = [];
     const ids = snap.exists() ? Object.keys(snap.val()) : [];
+    // ДО підписок: Firebase може віддати значення з кешу одразу, ще в циклі
+    expected = ids.length;
     ids.forEach(id => {
       badgeUnsub.push(onValue(ref(db, `chats/${id}/lastMsg`), s2 => {
-        last[id] = s2.exists() ? s2.val() : null;
+        const prev = last[id], lm = s2.exists() ? s2.val() : null;
+        last[id] = lm;
         recount();
+        // Нове повідомлення ПІСЛЯ першого завантаження — помітне сповіщення в порталі
+        if(loaded.has(id) && lm && lm.from !== myKey() && (lm.ts || 0) > ((prev && prev.ts) || 0)
+           && (lm.ts || 0) > (seenMap()[id] || 0) && !chatIsOpen(id)) showNewMsg(id, lm, true);
+        loaded.add(id);
+        // Щойно завантажили всі переписки — один раз нагадуємо про непрочитане
+        if(!summaryShown && loaded.size >= expected){
+          summaryShown = true;
+          const seen = seenMap(), un = Object.entries(last).filter(([cid, m]) => m && m.from !== myKey() && (m.ts || 0) > (seen[cid] || 0));
+          if(un.length === 1) showNewMsg(un[0][0], un[0][1], false);
+          else if(un.length > 1) showNewMsg(null, { count: un.length }, false);
+        }
       }, ()=>{}));
     });
     if(!ids.length) paintBadge(0);
   }, err => console.warn('значок непрочитаних:', err.message));
 }
 window.watchUnread = watchUnread;
+// ══════════ НОВЕ ПОВІДОМЛЕННЯ — ПОМІТНО ══════════
+// Значок на кнопці легко не помітити, тож нове повідомлення показуємо
+// смугою вгорі екрана, яка не зникає сама: «💬 Нове повідомлення від …
+// [Відкрити] [✕]». Під час входу — так само, якщо є непрочитане. Ще:
+// тихий сигнал і вібрація (коли портал відкритий), миготіння назви
+// вкладки, коли людина в іншій вкладці, і число на іконці застосунку.
+function chatIsOpen(id){
+  const m = document.getElementById('inbox-modal');
+  return !document.hidden && !!m && m.style.display !== 'none' && currentChatId === id;
+}
+let bannerFor = null;
+function hideNewMsg(id){
+  const b = document.querySelector('.chat-new');
+  if(b && (!id || bannerFor === id || bannerFor === null)){ b.remove(); bannerFor = null; }
+}
+window.hideNewMsg = hideNewMsg;
+export function newMsgText(lm){
+  if(!lm) return '';
+  if(lm.count) return `У вас ${lm.count} переписк${lm.count < 5 ? 'и' : 'ок'} з непрочитаними повідомленнями`;
+  const who = String(lm.fromName || '').trim();
+  const txt = String(lm.text || '').trim();
+  return (who ? `${who}: ` : '') + (txt ? `«${txt.length > 90 ? txt.slice(0, 90) + '…' : txt}»` : 'нове повідомлення');
+}
+function showNewMsg(id, lm, live){
+  document.querySelector('.chat-new')?.remove();
+  bannerFor = id;
+  const b = document.createElement('div');
+  b.id = 'chat-new-banner'; b.className = 'chat-new'; b.setAttribute('role', 'alert');
+  b.innerHTML = `<span class="chat-new-ic" aria-hidden="true">💬</span>
+    <span class="chat-new-t"><b>${lm.count ? 'Непрочитані повідомлення' : 'Нове повідомлення'}</b><span data-no-i18n>${escHtml(newMsgText(lm))}</span></span>
+    <button type="button" class="chat-new-go">Відкрити</button>
+    <button type="button" class="chat-new-x" aria-label="Закрити">✕</button>`;
+  document.body.appendChild(b);
+  b.querySelector('.chat-new-x').onclick = e => { e.stopPropagation(); hideNewMsg(); };
+  b.querySelector('.chat-new-go').onclick = b.querySelector('.chat-new-t').onclick = async () => {
+    hideNewMsg();
+    await window.openChatModal();
+    if(id) window.selectChatThread(id);
+  };
+  if(live){ chime(); try{ navigator.vibrate && navigator.vibrate([120, 60, 120]); }catch(e){} blinkTitle(); }
+}
+// Тихий дводзвінок (Web Audio). Браузер може заборонити звук до першого дотику — тоді просто тиша.
+let actx = null;
+function chime(){
+  try{
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = actx.currentTime;
+    [[880, 0], [1320, .16]].forEach(([f, d]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(actx.destination);
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.12, t0 + d + .02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + .35);
+      o.start(t0 + d); o.stop(t0 + d + .4);
+    });
+  }catch(e){}
+}
+// Людина в іншій вкладці — назва вкладки блимає, поки не повернеться
+let blinkT = null;
+function blinkTitle(){
+  if(!document.hidden || blinkT) return;
+  const base = document.title; let on = false;
+  blinkT = setInterval(() => { on = !on; document.title = on ? '💬 Нове повідомлення' : base; }, 1200);
+  const stop = () => { if(document.hidden) return; clearInterval(blinkT); blinkT = null; document.title = base; document.removeEventListener('visibilitychange', stop); };
+  document.addEventListener('visibilitychange', stop);
+}
+
 export function stopWatchUnread(){
   if(badgeListUnsub) badgeListUnsub();
   badgeUnsub.forEach(u=>u()); badgeUnsub = [];

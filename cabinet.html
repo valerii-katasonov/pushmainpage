@@ -942,6 +942,32 @@
     }
     .chat-dot{display:none;margin-left:7px;min-width:19px;height:19px;padding:0 6px;border-radius:10px;background:var(--brand-deep);color:var(--on-fill);font-size:.75rem;font-weight:800;line-height:19px;text-align:center;vertical-align:middle;box-shadow:0 0 0 2px rgba(255,255,255,.6);}
     .chat-dot.show{display:inline-block;animation:dotPop .25s ease;}
+    /* 💬 Непрочитане: червоний лічильник і пульсуюча кнопка */
+    .chat-dot{background:var(--danger)!important;}
+    [data-chatbtn].chat-unread{box-shadow:0 0 0 0 var(--danger);animation:chatPulse 1.8s ease-out infinite;}
+    @keyframes chatPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--danger) 55%,transparent);}70%{box-shadow:0 0 0 10px color-mix(in srgb,var(--danger) 0%,transparent);}100%{box-shadow:0 0 0 0 transparent;}}
+    /* Смуга «Нове повідомлення» вгорі екрана (chat.js → showNewMsg) */
+    .chat-new{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:1500;width:min(560px,calc(100% - 24px));
+      display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--brand-deep);color:var(--on-fill);
+      box-shadow:0 10px 30px rgba(0,0,0,.28);animation:chatNewIn .3s ease-out;}
+    @keyframes chatNewIn{from{transform:translate(-50%,-20px);opacity:0;}to{transform:translate(-50%,0);opacity:1;}}
+    .chat-new-ic{font-size:1.5rem;flex:none;}
+    .chat-new-t{flex:1;min-width:0;display:flex;flex-direction:column;cursor:pointer;font-size:.85rem;line-height:1.3;}
+    .chat-new-t b{font-size:.95rem;color:inherit;}
+    .chat-new-t span,.chat-new-ic{color:inherit;}
+    .chat-new-t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.92;}
+    .chat-new-go{width:auto;margin:0;padding:8px 14px;border:none;border-radius:10px;background:var(--on-fill);color:var(--brand-deep);font-weight:800;font-size:.85rem;cursor:pointer;flex:none;}
+    .chat-new-x{width:auto;margin:0;padding:6px 8px;border:none;background:transparent;color:var(--on-fill);font-size:1rem;cursor:pointer;opacity:.8;flex:none;}
+    @media (prefers-reduced-motion:reduce){[data-chatbtn].chat-unread,.chat-new{animation:none;}}
+    /* Темна тема: світло-синє тло з білим текстом читалося погано — як у .ui-now: м'яке тло й звичайний текст */
+    :root[data-theme="dark"] .chat-new{background:var(--brand-soft);color:var(--ink);border:1px solid var(--brand-deep);}
+    :root[data-theme="dark"] .chat-new .chat-new-go{background:var(--brand-deep);color:var(--on-fill);}
+    :root[data-theme="dark"] .chat-new .chat-new-x{color:var(--ink);}
+    @media (prefers-color-scheme: dark){
+      :root[data-theme="auto"] .chat-new{background:var(--brand-soft);color:var(--ink);border:1px solid var(--brand-deep);}
+      :root[data-theme="auto"] .chat-new .chat-new-go{background:var(--brand-deep);color:var(--on-fill);}
+      :root[data-theme="auto"] .chat-new .chat-new-x{color:var(--ink);}
+    }
     @keyframes dotPop{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}
     /* СПИСОК ВІДСУТНІХ — ДВІ КОЛОНКИ.
        Кнопка «Зняти» стояла всередині речення, і на телефоні текст обтікав
