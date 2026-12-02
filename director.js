@@ -1744,6 +1744,10 @@ function fillAuditPickers(){
   if(who){
     const cur=who.value, seen=new Map();
     auditRows.forEach(r=>{const k=auditWho(r);if(!seen.has(k))seen.set(k,`${r.actor||'—'}${(auditUsers[r.uid]||{}).email?` (${auditUsers[r.uid].email})`:''}`);});
+    // Список не лише з того, що завантажено (перші 500 записів — це кілька днів):
+    // усі службові акаунти, щоб можна було обрати й того, хто діяв раніше або рідко
+    for(const [uid,u] of Object.entries(auditUsers))
+      if(u.staff&&!seen.has(uid))seen.set(uid,`${u.name||u.email||uid}${u.email&&u.name?` (${u.email})`:''}`);
     who.innerHTML='<option value="">— усі люди —</option>'+[...seen].sort((a,b)=>a[1].localeCompare(b[1],'uk'))
       .map(([k,l])=>`<option value="${escHtml(k)}"${k===cur?' selected':''}>${escHtml(l)}</option>`).join('');
   }
@@ -1802,7 +1806,13 @@ window.auditContext=function(k){
   renderAuditRows();
   document.getElementById('audit-ctx')?.scrollIntoView({block:'nearest'});
 };
-window.auditFiltersChanged=function(){auditCtx=null;renderAuditRows();};
+window.auditFiltersChanged=function(){
+  auditCtx=null;renderAuditRows();
+  // Обрали людину, дні чи час, а місяць завантажено не весь — дочитуємо самі,
+  // інакше «нічого не знайдено» лише тому, що потрібні записи ще не прочитані
+  const f=auditF();
+  if((f.who||f.from||f.to||f.t1||f.t2)&&auditMore&&!auditBusy)window.loadAuditAll();
+};
 window.auditCsvDownload=function(){
   const rows=window._auditShown||[];
   if(!rows.length)return showToast('Немає що зберегти — спершу змініть фільтри');
@@ -1828,7 +1838,11 @@ window.loadAuditLog=async function(){
   ['audit-from','audit-to'].forEach(id=>{const el=document.getElementById(id);if(el){el.min=`${ym}-01`;el.max=`${ym}-${p2(last)}`;if(el.value&&el.value.slice(0,7)!==ym)el.value='';}});
   // Пошта акаунтів — один раз
   if(!Object.keys(auditUsers).length){
-    try{const us=await getUsersSnap();const u=us.exists()?us.val():{};auditUsers=Object.fromEntries(Object.entries(u).map(([id,x])=>[id,{email:String((x&&x.email)||'')}]));}catch(e){}
+    try{const us=await getUsersSnap();const u=us.exists()?us.val():{};auditUsers=Object.fromEntries(Object.entries(u).map(([id,x])=>[id,{
+      email:String((x&&x.email)||''),
+      name:[x&&x.firstName,x&&x.lastName].filter(v=>typeof v==='string'&&v.trim()).join(' ').trim(),
+      // Службовий акаунт (не лише батьки/учень) — має бути у списку «Хто», навіть без дій у завантаженому
+      staff:getUserRoles(x||{}).some(r=>r&&r!=='parent'&&r!=='student')&&!(x&&x.disabled)}]));}catch(e){}
   }
   box.innerHTML='<p class="empty-msg is-loading">Завантаження...</p>';
   try{
