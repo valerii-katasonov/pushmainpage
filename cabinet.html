@@ -4673,6 +4673,22 @@ body.wn-open{overflow:hidden;}
 .d-att-ok{color:var(--ok);font-weight:900;}
 .d-att-chev{font-style:normal;color:var(--ink-3);transition:transform .2s;}
 .d-att-card.is-collapsed .d-att-chev{transform:rotate(-90deg);}
+/* ═══ Стрілки згортання — помітні: кругла кнопка з шевроном (раніше дрібне сіре ▾, яке не помічали) ═══
+   Закрито — шеврон униз («розгорнути»), відкрито — угору. Один вигляд для всіх згорток. */
+.d-today .d-fold > summary::after, .fw-fold > summary::after, .t-lesson details.ls-tool > summary::after, .ast-row summary::after,
+.d-today .d-fold[open] > summary::after, .fw-fold[open] > summary::after, .t-lesson details.ls-tool[open] > summary::after, .ast-row[open] summary::after,
+.d-att-chev{
+  content:'›';flex:none;display:inline-flex;align-items:center;justify-content:center;
+  width:30px;height:30px;margin-left:auto;border-radius:50%;
+  background:var(--brand-soft);color:var(--brand-ink);border:1px solid var(--brand-line);
+  font-size:1.55rem;font-weight:900;line-height:1;font-style:normal;padding-bottom:2px;
+  transform:rotate(90deg);transition:transform .2s ease,background .2s ease;}
+.d-today .d-fold[open] > summary::after, .fw-fold[open] > summary::after, .t-lesson details.ls-tool[open] > summary::after, .ast-row[open] summary::after,
+.d-att-card:not(.is-collapsed) .d-att-chev{transform:rotate(-90deg);}
+.d-att-card.is-collapsed .d-att-chev{transform:rotate(90deg);}
+.d-today .d-fold > summary:hover::after, .fw-fold > summary:hover::after, .t-lesson details.ls-tool > summary:hover::after, .ast-row summary:hover::after,
+.d-att-tog:hover .d-att-chev{background:var(--brand-line);}
+@media (prefers-reduced-motion:reduce){.d-today .d-fold > summary::after,.fw-fold > summary::after,.t-lesson details.ls-tool > summary::after,.ast-row summary::after,.d-att-chev{transition:none;}}
 .d-att-card.is-collapsed .d-att-body{display:none;}
 .d-att-body{margin-top:8px;}
 .d-att-stat{width:auto;margin-top:10px;}
@@ -5623,7 +5639,7 @@ body.pt-open{overflow:hidden;}
         <!-- Згортається (att-stats.js, стан — у браузері). У заголовку — лічильник, щоб і згорнутим було видно, скільки. -->
         <button type="button" id="d-att-tog" class="d-att-tog" aria-expanded="true" aria-controls="d-att-body" onclick="toggleDirAtt()">
           <span id="d-att-header" class="ui-card-h">🚨 Відсутні та запізнення</span>
-          <span id="d-att-count" class="d-att-cnt"></span><i class="d-att-chev" aria-hidden="true">▾</i>
+          <span id="d-att-count" class="d-att-cnt"></span><i class="d-att-chev" aria-hidden="true">›</i>
         </button>
         <div id="d-att-body" class="d-att-body">
           <ul id="d-unified-att-list" class="list-dash" style="padding-left:0;list-style:none;margin:0;"><li class="empty-msg is-loading">Завантаження...</li></ul>
