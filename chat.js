@@ -1032,9 +1032,10 @@ document.addEventListener('click', e => {
     <a class="chat-lb-open" href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">Відкрити оригінал ↗</a>
     <button type="button" class="chat-lb-x" aria-label="Закрити">✕</button>`;
   document.body.appendChild(ov);
-  const close = () => ov.remove();
+  const esc = ev => { if(ev.key === 'Escape') close(); };
+  const close = () => { ov.remove(); document.removeEventListener('keydown', esc); };
   ov.addEventListener('click', ev => { if(!ev.target.closest('.chat-lb-open')) close(); });
-  document.addEventListener('keydown', function esc(ev){ if(ev.key === 'Escape'){ close(); document.removeEventListener('keydown', esc); } });
+  document.addEventListener('keydown', esc);
 });
 
 // ── НОВА ПЕРЕПИСКА / ДОДАТИ УЧАСНИКА ──
@@ -1242,6 +1243,8 @@ const markChatSeen = id => {
 };
 
 let badgeUnsub = [], badgeListUnsub = null;
+// Миготіння назви вкладки (див. blinkTitle нижче) — оголошено ТУТ, бо paintBadge читає їх
+let blinkT = null, realTitle = '';
 function paintBadge(n){
   document.querySelectorAll('.chat-dot').forEach(el=>{
     el.textContent = n > 99 ? '99+' : String(n);
@@ -1252,8 +1255,12 @@ function paintBadge(n){
   // Число на іконці застосунку (встановлений портал на телефоні / компʼютері)
   try{ if(navigator.setAppBadge){ n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } }catch(e){}
   // Значок у заголовку вкладки браузера — щоб було видно з іншої вкладки
-  const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
-  document.title = n > 0 ? `(${n > 99 ? '99+' : n}) ${base}` : base;
+  // Під час миготіння назва вкладки тимчасово «💬 Нове повідомлення» —
+  // справжню (з лічильником) тримаємо окремо, інакше вона б зіпсувалась
+  const cur = blinkT ? realTitle : document.title;
+  const base = String(cur || '').replace(/^\(\d+\+?\)\s*/, '');
+  const t = n > 0 ? `(${n > 99 ? '99+' : n}) ${base}` : base;
+  if(blinkT) realTitle = t; else document.title = t;
 }
 export function watchUnread(){
   if(!auth.currentUser) return;
@@ -1354,18 +1361,23 @@ function chime(){
   }catch(e){}
 }
 // Людина в іншій вкладці — назва вкладки блимає, поки не повернеться
-let blinkT = null;
+function stopBlink(){
+  if(!blinkT) return;
+  clearInterval(blinkT); blinkT = null; document.title = realTitle;
+}
 function blinkTitle(){
   if(!document.hidden || blinkT) return;
-  const base = document.title; let on = false;
-  blinkT = setInterval(() => { on = !on; document.title = on ? '💬 Нове повідомлення' : base; }, 1200);
-  const stop = () => { if(document.hidden) return; clearInterval(blinkT); blinkT = null; document.title = base; document.removeEventListener('visibilitychange', stop); };
+  realTitle = document.title; let on = false;
+  blinkT = setInterval(() => { on = !on; document.title = on ? '💬 Нове повідомлення' : realTitle; }, 1200);
+  const stop = () => { if(document.hidden) return; stopBlink(); document.removeEventListener('visibilitychange', stop); };
   document.addEventListener('visibilitychange', stop);
 }
 
 export function stopWatchUnread(){
   if(badgeListUnsub) badgeListUnsub();
   badgeUnsub.forEach(u=>u()); badgeUnsub = [];
+  // Вихід з акаунта: смуга й миготіння попереднього користувача не лишаються
+  stopBlink(); hideNewMsg();
   badgeListUnsub = null; paintBadge(0);
 }
 window.stopWatchUnread = stopWatchUnread;
