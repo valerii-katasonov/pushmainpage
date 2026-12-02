@@ -15,7 +15,8 @@
 // встановлений застосунок (common.js → reportAppSeen). Позначка
 // збирається з 24.10.2026; хто відтоді не заходив — «невідомо».
 // ═══════════════════════════════════════════════════════════════
-import { auth, currentUserData, escHtml, showToast, isTeacherRole, getActiveClass } from './common.js';
+import { ref, get, update } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+import { db, auth, currentUserData, escHtml, showToast, isTeacherRole, getActiveClass, emailKey } from './common.js';
 
 const isAdminRole = r => r === 'director' || r === 'administrator';
 export const VERDICTS = {
@@ -62,7 +63,10 @@ function kidsHtml(x){
     + `<span data-no-i18n>${escHtml(k.name)}</span> · <span>${escHtml(clsLabel(k.cls))}</span>`).join('; ')
     + (x.email ? ` · <span data-no-i18n>${escHtml(x.email)}</span>` : '');
 }
-export function rowHtml(x){
+// 🔔 Нагадати ввімкнути: лише адміністрація, лише тим, хто заходив, але без сповіщень
+// (хто не заходив — вікна не побачить; є сповіщення — нагадувати нічого)
+export const canNudge = (x, admin) => !!admin && x.verdict === 'nopush' && !!x.email;
+export function rowHtml(x, opt = {}){
   const v = VERDICTS[x.verdict] || VERDICTS.never;
   const tags = [];
   if(x.verdict !== 'never'){
@@ -72,14 +76,18 @@ export function rowHtml(x){
     if(!x.push && x.notif === 'denied') tags.push('<span class="ar-tag warn">Заборонено в налаштуваннях телефона</span>');
     if(x.lastAt) tags.push(`<span class="ar-tag">Останній вхід: ${escHtml(ago(x.lastAt))}</span>`);
   } else tags.push('<span class="ar-tag warn">Жодного входу в портал</span>');
+  const nd = opt.nudges && x.email && opt.nudges[emailKey(x.email)];
+  if(nd) tags.push(`<span class="ar-tag">🔔 Нагадано ${escHtml(ago(nd.ts))}</span>`);
+  const btn = canNudge(x, opt.admin) && !nd ? `<button type="button" class="ar-nudge" data-ar="nudge:${escHtml(emailKey(x.email))}">🔔 Нагадати</button>` : '';
   return `<div class="ar-row" data-v="${escHtml(x.verdict)}">
     <span class="ar-ic" aria-label="${escHtml(v.label)}">${v.icon}</span>
     <div class="ar-main"><b>${titleHtml(x)}</b><small>${kidsHtml(x)}</small><div class="ar-tags">${tags.join('')}</div></div>
+    ${btn}
   </div>`;
 }
 
 // ── ВІКНО ───────────────────────────────────────────────────────
-let data = null, tab = 'families', cls = '', only = '';
+let data = null, tab = 'families', cls = '', only = '', nudges = {};
 function overlay(){
   let o = document.getElementById('app-reach-modal');
   if(o) return o;
@@ -93,6 +101,7 @@ function overlay(){
     if(k === 'tab'){ tab = v; only = ''; }
     if(k === 'only') only = only === v ? '' : v;
     if(k === 'copy') return copyList();
+    if(k === 'nudge') return nudge(v ? [v] : null, b);
     if(k === 'close'){ o.style.display = 'none'; return; }
     paint();
   });
@@ -120,9 +129,29 @@ function paint(){
       <span>Без застосунку на iPhone сповіщення не приходять узагалі.</span>
       <span>Порадьте встановити застосунок (кнопка «📲 Встановити застосунок» у кабінеті) і ввімкнути сповіщення.</span></p>
     ${rows.length ? `<button type="button" class="ar-copy" data-ar="copy">📋 Скопіювати список (${rows.length})</button>` : ''}
-    <div class="ar-list">${rows.map(rowHtml).join('') || '<p class="empty-msg">Тут нікого.</p>'}</div>
+    ${(() => { const n = rows.filter(x => canNudge(x, data.admin) && !nudges[emailKey(x.email)]).length;
+      return n ? `<button type="button" class="ar-copy ar-nudge-all" data-ar="nudge:">🔔 Нагадати всім без сповіщень у списку (${n})</button>` : ''; })()}
+    ${data.admin ? '<p class="ar-note small">«🔔 Нагадати» — при наступному вході людина побачить вікно з кнопкою «Увімкнути сповіщення» (на iPhone — з інструкцією встановлення). Увімкнути за неї неможливо: дозвіл дає лише вона сама на своєму пристрої.</p>' : ''}
+    <div class="ar-list">${rows.map(x => rowHtml(x, { admin: data.admin, nudges })).join('') || '<p class="empty-msg">Тут нікого.</p>'}</div>
     <p class="ar-note small">«Застосунок» видно з 24.10.2026 — хто відтоді не заходив, позначки не має. Сповіщення рахуються, якщо увімкнені хоч на одному пристрої.</p>
     <button type="button" class="ar-close" data-ar="close">Закрити</button>`;
+}
+async function nudge(keys, btn){
+  if(!data || !data.admin) return;
+  const base = filterRows(filterRows(current(), { cls: tab === 'staff' ? '' : cls }), { only });
+  const list = keys || base.filter(x => canNudge(x, true) && !nudges[emailKey(x.email)]).map(x => emailKey(x.email));
+  if(!list.length) return;
+  if(!keys && !confirm(`Надіслати нагадування ${list.length} людям?\n\nПри наступному вході кожен побачить вікно «Школа просить увімкнути сповіщення».`)) return;
+  if(btn) btn.disabled = true;
+  const u = currentUserData || {}, rec = { ts: Date.now(), by: auth.currentUser.email,
+    byName: [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || 'Адміністрація школи' };
+  try{
+    const patch = {}; list.forEach(k => { patch[`push_nudge/${k}`] = rec; });
+    await update(ref(db), patch);
+    list.forEach(k => { nudges[k] = rec; });
+    showToast(`🔔 Нагадування надіслано: ${list.length}`);
+  }catch(e){ showToast('Не вдалося: ' + (e.message || '')); }
+  paint();
 }
 async function copyList(){
   const base = filterRows(filterRows(current(), { cls: tab === 'staff' ? '' : cls }), { only });
@@ -153,6 +182,8 @@ export async function openAppReach(){
     const d = await r.json().catch(() => ({}));
     if(!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
     data = d;
+    nudges = {};
+    if(data.admin) nudges = await get(ref(db, 'push_nudge')).then(s => s.exists() ? s.val() : {}).catch(() => ({}));
     if(cls && data.classes && !data.classes.includes(cls)) cls = '';
     paint();
   }catch(e){

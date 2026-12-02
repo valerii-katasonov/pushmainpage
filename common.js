@@ -3353,6 +3353,8 @@ window.openFromNotification = function(screenId, attempt = 0){
 async function initUserSession(){
   // 🔐 Журнал входів службових акаунтів (IP, пристрій) — security-log.js
   setTimeout(()=>window.pingSecurityLog?.(),2500);
+  // 🔔 Адміністрація попросила ввімкнути сповіщення — показуємо вікно
+  setTimeout(()=>checkPushNudge().catch(()=>{}),3500);
   initModalScrollLock();   // фон під вікнами не прокручується (важливо для iPhone)
   renderMasterBanner();    // червона смуга, якщо ввімкнено режим налагодження
   renderAppVersion();      // один рядок версії під кнопкою виходу
@@ -3797,6 +3799,55 @@ export async function removePushDevice(uid){
   lsSet(PUSH_DEV_KEY, null);
 }
 // Стан для кнопки: 'unsupported' | 'denied' | 'on' | 'off'
+// ══════════ «ШКОЛА ПРОСИТЬ УВІМКНУТИ СПОВІЩЕННЯ» ══════════
+// Увімкнути сповіщення за людину неможливо: дозвіл дає лише вона сама на
+// своєму пристрої. Тому адміністрація в «📱 Хто зі сповіщеннями» тисне
+// «🔔 Нагадати» (push_nudge/{пошта}), а людина при наступному вході бачить
+// вікно з однією кнопкою. На iPhone без встановленого застосунку — спершу
+// інструкція встановлення. Увімкнули — нагадування саме зникає з бази.
+let nudgeShown = false;
+export function nudgeKind(st, ios, standalone){
+  if(st === 'on') return 'done';
+  if(ios && !standalone) return 'install';
+  if(st === 'denied') return 'denied';
+  if(st === 'unsupported') return 'skip';
+  return 'enable';
+}
+export async function checkPushNudge(){
+  const u = auth.currentUser; if(!u || !u.email || nudgeShown) return;
+  const path = `push_nudge/${emailKey(u.email)}`;
+  let nudge = null;
+  try{ const s = await get(child(ref(db), path)); nudge = s.exists() ? s.val() : null; }catch(e){ return; }
+  if(!nudge) return;
+  const kind = nudgeKind(await pushState().catch(() => 'off'), isIOS(), isStandalone());
+  if(kind === 'done'){ remove(ref(db, path)).catch(() => {}); return; }
+  if(kind === 'skip') return;
+  nudgeShown = true;
+  document.querySelectorAll('.pn-ov').forEach(x => x.remove());
+  const ov = document.createElement('div');
+  ov.className = 'modal-overlay pn-ov'; ov.style.display = 'flex'; ov.style.zIndex = '1090';
+  const who = String(nudge.byName || '').trim();
+  ov.innerHTML = `<div class="modal-content pn" role="dialog" aria-modal="true" aria-labelledby="pn-t">
+    <div class="pn-ic" aria-hidden="true">🔔</div>
+    <h3 id="pn-t">Школа просить увімкнути сповіщення</h3>
+    <p class="pn-p">Так ви не пропустите повідомлення вчителя, заміни уроків, оголошення й важливе про дитину.${who ? ` <span class="pn-by">Нагадування від: <b data-no-i18n>${escHtml(who)}</b></span>` : ''}</p>
+    ${kind === 'install' ? `<div class="pn-inst">${installMarkup()}</div><p class="pn-note">Після встановлення відкрийте портал <b>з іконки на екрані</b> — і натисніть «Увімкнути» в цьому ж вікні.</p>`
+      : kind === 'denied' ? `<p class="pn-warn">Сповіщення заблоковані в налаштуваннях телефона. Відкрийте <b>Налаштування → Сповіщення</b> (або налаштування браузера → сайти → <b>push.school</b>) і дозвольте їх, потім поверніться сюди.</p>`
+      : `<button type="button" class="ui-btn ui-btn-1 pn-go" data-pn="go">🔔 Увімкнути сповіщення</button>`}
+    <button type="button" class="ui-btn ui-btn-2 pn-later" data-pn="later">Пізніше</button></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', async e => {
+    if(e.target === ov || e.target.closest('[data-pn="later"]')){ ov.remove(); return; }
+    const go = e.target.closest('[data-pn="go"]'); if(!go) return;
+    go.disabled = true; go.textContent = '⏳ Зачекайте…';
+    await window.enablePush();
+    if(await pushState().catch(() => 'off') === 'on'){
+      remove(ref(db, path)).catch(() => {});
+      ov.remove(); showToast('🔔 Готово! Тепер сповіщення приходитимуть на цей пристрій.');
+    }else{ go.disabled = false; go.textContent = '🔔 Спробувати ще раз'; }
+  });
+}
+window.checkPushNudge = checkPushNudge;
 export async function pushState(){
   if(!await pushSupported())return 'unsupported';
   if(Notification.permission==='denied')return 'denied';
