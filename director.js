@@ -1723,6 +1723,8 @@ export function auditBits(r){
   if(r.value)bits.push(String(r.value));
   if(r.from)bits.push(`було: ${r.from}`);
   if(r.date)bits.push(String(r.date).split('-').reverse().join('.'));
+  // Текст (напр. видаленого оголошення) — коротко, щоб рядок не розростався
+  if(r.note)bits.push(`«${String(r.note).slice(0,120)}${String(r.note).length>120?'…':''}»`);
   return bits;
 }
 // CSV для Excel: «;», BOM, захист від формул

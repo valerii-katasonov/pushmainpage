@@ -471,7 +471,7 @@ window.publishNews = async function(){
     if(expTs) rec.expTs = expTs;
     if(color && NEWS_COLORS[color]) rec.color = color;
     const newRef = await push(ref(db,'announcements'), rec);
-    logAction('announcement', { value: `${scopeLabel(rec).toLowerCase()} · ${title || text.slice(0,40)}` });
+    logAction('announcement', { value: `опубліковано · ${scopeLabel(rec).toLowerCase()} · ${title || text.slice(0,40)}`, ref: newRef.key });
 
     // Сповіщення — на кожне оголошення (див. шапку файлу)
     pushToast('✅ Опубліковано', await sendNewsPush(rec, newRef.key, false));
@@ -490,16 +490,22 @@ window.deleteNews = async function(id){
   // Без «Ви впевнені?»: видаляємо одразу й 10 секунд даємо повернути
   // (undo.js). Реакції й «прочитали» лежать окремо й не чіпаються.
   const redraw = () => { renderNewsFeed('d-news-feed'); renderNewsFeed('t-news-feed'); renderNewsFeed('o-news-feed'); };
+  // Що саме видаляємо — у журнал дій: назва, автор, кому. Раніше писалося лише «видалено»,
+  // і з журналу неможливо було зрозуміти, яке оголошення зникло.
+  const rec = await get(child(ref(db), `announcements/${id}`)).then(s => s.exists() ? s.val() : null).catch(() => null);
+  const what = rec ? (rec.title || String(rec.text || '').slice(0, 60)) : '';
+  const info = rec ? { target: rec.authorName ? `автор: ${rec.authorName}` : '', ref: id,
+    note: String(rec.text || '').slice(0, 200) } : { ref: id };
   try{
     if(window.deleteWithUndo){
       await window.deleteWithUndo({ paths: { [`announcements/${id}`]: null }, label: 'Оголошення видалено',
-        onUndo: () => { logAction('announcement', { value: 'повернуто' }); redraw(); } });
+        onUndo: () => { logAction('announcement', { value: `повернуто${what ? ' · ' + what : ''}`, ...info }); redraw(); } });
     } else {
       if(!confirm('Видалити це оголошення?')) return;
       await remove(ref(db,`announcements/${id}`));
       showToast('🗑️ Видалено');
     }
-    logAction('announcement', { value: 'видалено' });
+    logAction('announcement', { value: `видалено${rec ? ' · ' + scopeLabel(rec).toLowerCase() : ''}${what ? ' · ' + what : ''}`, ...info });
     redraw();
   }catch(e){ alert('Помилка: ' + e.message); }
 };
