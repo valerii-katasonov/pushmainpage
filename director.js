@@ -62,7 +62,7 @@ window.findSubstitute=async function(){
 window.confirmSubstitute=async function(email,cls,subj,date){
   const t=(window.globalTeachersList||[]).find(t=>t.email===email);
   await set(ref(db,`substitutions/${date}/${cls}/any`),
-    {subject:subj,subEmail:email,subName:t?t.name:email,origName:'',by:currentUserData?.email||'',ts:Date.now()});
+    {subject:subj,subEmail:email,subName:t?t.name:email,origName:'',by:auth.currentUser?.email||'',ts:Date.now()});
   // Тимчасовий доступ на дні заміни — щоб учитель міг вести журнал і не
   // отримав постійний доступ до чужого класу
   await grantTempAccess(emailKey(email),cls,subj,date).catch(e=>console.warn('Тимчасовий доступ:',e.message));
@@ -1527,7 +1527,7 @@ window.markStaffAbsent=async function(){
   if(!date||!sel.value)return alert('Оберіть дату та вчителя.');
   const [email,name]=sel.value.split('|');
   await set(ref(db,`staff_absence/${date}/${emailKey(email)}`),
-            {name,email,reason,note,by:currentUserData?.email||'',ts:Date.now()});
+            {name,email,reason,note,by:auth.currentUser?.email||'',ts:Date.now()});
   logAction('staff_absent',{target:name,date,value:reason});
   document.getElementById('sa-note').value='';
   showToast(`✅ ${name} відмічений відсутнім`);
@@ -1554,7 +1554,7 @@ window.assignSubstitute=async function(cls,idx,subject,origName,val,origEmail,el
     return;
   }
   await set(ref(db,`substitutions/${date}/${cls}/${idx}`),
-            {subject,origName,...(origEmail?{origEmail}:{}),subEmail,subName,by:currentUserData?.email||'',ts:Date.now()});
+            {subject,origName,...(origEmail?{origEmail}:{}),subEmail,subName,by:auth.currentUser?.email||'',ts:Date.now()});
   await grantTempAccess(emailKey(subEmail),cls,subject,date).catch(e=>console.warn('Тимчасовий доступ:',e.message));
   logAction('substitute',{cls,subject,date,target:subName,from:origName});
   showToast(`✅ Заміна: ${subName}`);
