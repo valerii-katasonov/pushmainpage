@@ -5,9 +5,11 @@
 // Сервер дописує IP, місто й браузер і рахує спроби за день:
 //   login_fail/{РРРР-ММ}/{день_пошта} = {email, n, first, last,
 //     ips: {ip_: {ip, city, country, ua, n, last}}, a3, a10}
-// На 3-й спробі за день — push власнику акаунта й адміністрації, на 10-й —
-// ще раз адміністрації. Батьків і учнів не записуємо (лише службові пошти
-// з pre_approved_roles) — і не кажемо у відповіді, чи пошта службова.
+// На 3-й спробі за день — push власнику акаунта; адміністрації — з 3-ї про
+// акаунти адміністрації й з 10-ї про решту. Записуємо всі акаунти школи —
+// службові, батьків і учнів (kind: staff | parent | student), щоб директор
+// бачив спроби підбору будь-якого пароля. Пошти поза школою не пишемо — і
+// не кажемо у відповіді, чи пошта належить школі.
 //
 // ОБМЕЖЕННЯ: бачимо лише спроби через форму входу порталу. Хто підбирає
 // пароль напряму через Firebase — сюди не потрапить; від цього захищає
@@ -87,9 +89,12 @@ exports.handler = async (event) => {
   try {
     const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
     const token = await accessToken(sa);
-    const pre = await readDb(token, `pre_approved_roles/${emailKey(email)}`).catch(() => null);
+    const se = emailKey(email);
+    const [pre, pl, sl] = await Promise.all(['pre_approved_roles', 'parent_links', 'student_links']
+      .map(n => readDb(token, `${n}/${se}`).catch(() => null)));
     const roles = staffRoles(pre);
-    if (!roles.length) return done;
+    const kind = roles.length ? 'staff' : pl ? 'parent' : sl ? 'student' : '';
+    if (!kind) return done;
     // Акаунт адміністрації — про нього кажемо адміністрації вже з 3-ї спроби;
     // про звичайного вчителя — з 10-ї (хто забув пароль, той і так дізнається сам)
     const vip = roles.some(r => ADMIN_ROLES.includes(r));
@@ -101,6 +106,7 @@ exports.handler = async (event) => {
     const ipRec = old && old.ips && old.ips[safe(ip || 'невідомо')];
     if (ipRec && Number(ipRec.n) >= MAX_PER_IP) return done;
     const r = bump(old, { email, ip, city: geo.city, country: geo.country, ua: String(h(event, 'user-agent')).slice(0, 300), ts });
+    r.kind = kind;
     const alerts = alertsFor(r); alerts.forEach(a => { r[a] = ts; });
     await writeDb(token, path, r);
     if (alerts.length) {
