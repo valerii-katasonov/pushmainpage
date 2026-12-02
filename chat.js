@@ -27,7 +27,7 @@
 // ═══════════════════════════════════════════════════════════════
 import { ref, set, get, child, push, update, onValue }
   from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
-import { db, auth, currentUserData, showToast, escHtml, escJs, linkifyExternal, isTeacherRole, getUsersSnap, logAction, notifyEvent, initials, avatarColor, chatTime, chatDayLabel, getParentLinks, emailKey } from './common.js';
+import { db, auth, currentUserData, showToast, escHtml, escJs, linkifyExternal, uploadToCloudinary, cldImage, isTeacherRole, getUsersSnap, logAction, notifyEvent, initials, avatarColor, chatTime, chatDayLabel, getParentLinks, emailKey } from './common.js';
 
 const safe  = e => emailKey(e||'');
 const unsafe = se => String(se||'').replace(/_/g,'.');
@@ -349,6 +349,7 @@ window.selectChatThread = async function(chatId){
   // прийти в іншому порядку, і учасники першої розмови лягли б у другу.
   const gen = ++threadGen;
   currentChatId = chatId;
+  clearChatPhoto();
   markChatSeen(chatId);
   setTimeout(()=>{ if(window.watchUnread) window.watchUnread(); }, 0);
   document.getElementById('chat-list-view').style.display = 'none';
@@ -443,11 +444,13 @@ function renderMessages(){
     // Імʼя автора — лише в групі (у розмові вдвох і так ясно, хто пише),
     // кольором, закріпленим за людиною, як у Telegram.
     const showName = !grouped && !isMe && others.length > 1;
-    const big = isEmojiOnly(m.text);
+    const big = !m.img && isEmojiOnly(m.text);
+    const pic = chatImgUrl(m.img);
     const time = new Date(m.time).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'});
     html += `<div class="ms ${isMe?'me':'they'}${grouped?' grp':''}${last?' last':''}${big?' big':''}" data-mid="${escHtml(m.id)}">
       ${showName ? `<div class="ms-from" style="color:${senderColor(m.from)}">${escHtml(m.fromName||'')}</div>` : ''}
-      <div class="ms-text">${linkifyExternal(escHtml(m.text))}<span class="ms-meta"><span class="ms-t">${time}</span>${tick}</span></div>
+      ${pic ? `<button type="button" class="ms-img" data-img="${escHtml(pic)}" aria-label="Відкрити фото"><img src="${escHtml(cldImage(pic, 'c_limit,w_640'))}" alt="Фото" loading="lazy"></button>` : ''}
+      <div class="ms-text${pic && !m.text ? ' only-meta' : ''}">${linkifyExternal(escHtml(m.text))}<span class="ms-meta"><span class="ms-t">${time}</span>${tick}</span></div>
       ${reactionsHtml(m)}
       <button type="button" class="ms-react-btn" data-react-open="${escHtml(m.id)}" aria-label="Реакція" title="Реакція">☺</button>
     </div>`;
@@ -915,7 +918,9 @@ window.sendInboxMessage = async function(){
   if(!currentChatId) return;
   const input = document.getElementById('msg-text-input');
   const text = input.value.trim();
-  if(!text) return;
+  if(chatPhoto && chatPhoto.busy) return showToast('Фото ще завантажується — зачекайте секунду');
+  const img = chatPhoto && chatPhoto.url || '';
+  if(!text && !img) return;
   // Недоречні для шкільного чату емодзі з клавіатури телефона: прибираємо
   // з поля й просимо перевірити текст, а не надсилаємо «мовчки обрізаним».
   if(hasBadEmoji(text)){
@@ -934,16 +939,18 @@ window.sendInboxMessage = async function(){
     const ts = Date.now();
     await push(ref(db, `chats/${currentChatId}/messages`), {
       // Роль у дужках — лише до справжнього імені: «Батьки: Анна (Батьки)» зайве
-      from: myKey(), fromName: (hasOwnName() ? `${nm} ${label}` : nm).trim(), text, time: ts, read: false
+      from: myKey(), fromName: (hasOwnName() ? `${nm} ${label}` : nm).trim(), text, time: ts, read: false,
+      ...(img ? { img } : {})
     });
     // Короткий зліпок останнього повідомлення: за ним рахується значок
     // непрочитаних, не читаючи всю переписку.
     // Якщо зліпок не запишеться, повідомлення все одно піде, але значок
     // непрочитаних у співрозмовника не зʼявиться — мовчати про це не варто.
     await update(ref(db, `chats/${currentChatId}`), {
-      lastMsg: { from: myKey(), text: text.slice(0,120), ts }
+      lastMsg: { from: myKey(), text: (img ? '📷 ' + (text || 'Фото') : text).slice(0,120), ts }
     }).catch(e => console.warn('lastMsg не оновлено:', e.message));
     input.value = ''; input.style.height = 'auto';
+    clearChatPhoto();
 
     // Сповіщення решті учасників. Тексту в пуш не кладемо: він видно на
     // екрані блокування, а в школі листування буває про дітей.
@@ -964,6 +971,70 @@ window.sendInboxMessage = async function(){
       ? 'Ви не учасник цієї переписки.' : 'Не вдалося надіслати: ' + e.message);
   }
 };
+
+// ── 📷 ФОТО В ЧАТІ ──
+// Фото завантажується в Cloudinary (той самий шлях, що й файли ДЗ: великі
+// знімки з телефона спершу зменшуються до 2560 px), у повідомлення йде лише
+// посилання. Правила бази приймають у img лише адресу res.cloudinary.com —
+// підсунути туди чуже посилання не можна. Підпис — звичайний текст у полі.
+// Можна й вставити картинку з буфера (Ctrl+V) на компʼютері.
+let chatPhoto = null;            // {url, busy, preview, name}
+export const chatImgUrl = u => /^https:\/\/res\.cloudinary\.com\/[^\s"'<>]+$/.test(String(u || '')) && String(u).length <= 400 ? String(u) : '';
+function paintChatPhoto(){
+  const box = document.getElementById('chat-attach'); if(!box) return;
+  if(!chatPhoto){ box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = `<img src="${escHtml(chatPhoto.preview || '')}" alt="">
+    <span>${chatPhoto.busy ? '⏳ Завантажую фото…' : chatPhoto.err ? '⚠️ ' + escHtml(chatPhoto.err) : '📷 Фото готове — додайте підпис або надішліть'}</span>
+    <button type="button" class="chat-attach-x" onclick="clearChatPhoto()" aria-label="Прибрати фото">✕</button>`;
+}
+function clearChatPhoto(){
+  if(chatPhoto && chatPhoto.preview) try{ URL.revokeObjectURL(chatPhoto.preview); }catch(e){}
+  chatPhoto = null; paintChatPhoto();
+  const inp = document.getElementById('chat-photo-input'); if(inp) inp.value = '';
+}
+window.clearChatPhoto = clearChatPhoto;
+async function attachChatPhoto(file){
+  if(!file || !currentChatId) return;
+  if(!/^image\//.test(file.type || '')) return showToast('Можна надіслати лише фото чи картинку');
+  if(file.size > 25 * 1024 * 1024) return showToast('Файл завеликий (більше 25 МБ)');
+  clearChatPhoto();
+  const mine = chatPhoto = { busy: true, preview: URL.createObjectURL(file), name: file.name };
+  paintChatPhoto();
+  try{
+    const url = await uploadToCloudinary(file);
+    if(chatPhoto !== mine) return;              // поки вантажилось, фото прибрали
+    if(!chatImgUrl(url)) throw new Error('сервер повернув незвичну адресу');
+    mine.url = url; mine.busy = false;
+  }catch(e){
+    if(chatPhoto !== mine) return;
+    mine.busy = false; mine.err = e.message || 'не вдалося завантажити';
+  }
+  paintChatPhoto();
+}
+window.pickChatPhoto = () => document.getElementById('chat-photo-input')?.click();
+document.addEventListener('change', e => {
+  if(e.target && e.target.id === 'chat-photo-input') attachChatPhoto(e.target.files && e.target.files[0]);
+});
+document.addEventListener('paste', e => {
+  if(!e.target || e.target.id !== 'msg-text-input') return;
+  const f = [...((e.clipboardData && e.clipboardData.files) || [])].find(x => /^image\//.test(x.type));
+  if(f){ e.preventDefault(); attachChatPhoto(f); }
+});
+// Перегляд фото на весь екран
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.ms-img[data-img]'); if(!b) return;
+  const url = chatImgUrl(b.dataset.img); if(!url) return;
+  const ov = document.createElement('div');
+  ov.className = 'chat-lb'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Фото');
+  ov.innerHTML = `<img src="${escHtml(cldImage(url, 'c_limit,w_2000'))}" alt="Фото">
+    <a class="chat-lb-open" href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">Відкрити оригінал ↗</a>
+    <button type="button" class="chat-lb-x" aria-label="Закрити">✕</button>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.addEventListener('click', ev => { if(!ev.target.closest('.chat-lb-open')) close(); });
+  document.addEventListener('keydown', function esc(ev){ if(ev.key === 'Escape'){ close(); document.removeEventListener('keydown', esc); } });
+});
 
 // ── НОВА ПЕРЕПИСКА / ДОДАТИ УЧАСНИКА ──
 window.openChatPicker = async function(mode){

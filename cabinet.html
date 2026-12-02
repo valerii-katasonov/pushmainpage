@@ -1170,6 +1170,19 @@
     #inbox-modal .ms.grp.last.me{border-bottom-right-radius:4px;}
     #inbox-modal .ms-from{font-size:.82rem;font-weight:600;margin-bottom:1px;}
     #inbox-modal .ms-text{white-space:pre-wrap;}
+    /* 📷 Фото в чаті */
+    #inbox-modal .ms-img{display:block;width:auto;max-width:min(280px,100%);margin:0 0 4px;padding:0;border:none;background:none;cursor:zoom-in;border-radius:12px;overflow:hidden;}
+    #inbox-modal .ms-img img{display:block;width:100%;height:auto;max-height:320px;object-fit:cover;}
+    #inbox-modal .ms-text.only-meta{min-height:0;}
+    .chat-attach{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface-2);border-top:1px solid var(--line-soft);font-size:.82rem;color:var(--ink-2);}
+    .chat-attach img{width:48px;height:48px;object-fit:cover;border-radius:8px;flex:none;}
+    .chat-attach span{flex:1;min-width:0;}
+    .chat-attach-x{width:auto;margin:0;padding:4px 9px;border:none;background:transparent;font-size:1rem;cursor:pointer;color:var(--ink-3);}
+    #inbox-modal .chat-photo-btn{filter:none;opacity:.75;}
+    .chat-lb{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;}
+    .chat-lb img{max-width:100%;max-height:82vh;object-fit:contain;border-radius:6px;}
+    .chat-lb-open{color:var(--on-fill);font-size:.85rem;}
+    .chat-lb-x{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:14px;width:auto;margin:0;padding:6px 12px;border:none;border-radius:999px;background:rgba(255,255,255,.18);color:var(--on-fill);font-size:1.1rem;cursor:pointer;}
     /* час і позначки всередині бульбашки, праворуч унизу */
     #inbox-modal .ms-meta{float:right;display:inline-flex;align-items:center;gap:3px;margin:6px 0 -4px 10px;font-size:.72rem;line-height:1;color:var(--tg-muted);user-select:none;}
     #inbox-modal .ms.me .ms-meta{color:var(--tg-out-meta);}
@@ -7793,8 +7806,12 @@ body.pt-open{overflow:hidden;}
       <div id="chat-readonly" class="chat-readonly" style="display:none;">Ви переглядаєте чужу переписку. Писати в неї не можна.</div>
       <!-- Панель емодзі (набір і вкладки будує chat.js) -->
       <div id="chat-emoji-panel" class="chat-emoji-panel" style="display:none;"></div>
+      <!-- 📷 Фото до повідомлення (chat.js → attachChatPhoto) -->
+      <div id="chat-attach" class="chat-attach" hidden></div>
       <div class="chat-compose" id="chat-compose">
         <button type="button" id="chat-emoji-btn" class="chat-emoji-btn" onclick="toggleEmojiPanel()" aria-label="Емодзі" title="Емодзі">😊</button>
+        <button type="button" id="chat-photo-btn" class="chat-emoji-btn chat-photo-btn" onclick="pickChatPhoto()" aria-label="Надіслати фото" title="Фото">📎</button>
+        <input type="file" id="chat-photo-input" accept="image/*" hidden>
         <textarea id="msg-text-input" rows="1" placeholder="Повідомлення..."></textarea>
         <button class="chat-send" onclick="sendInboxMessage()" aria-label="Надіслати">&#10148;</button>
       </div>
