@@ -5398,7 +5398,7 @@ window.submitLogin=async function(ev){
     const code=err&&err.code||'';
     // 🔐 Невдала спроба — у журнал (сервер сам перевірить, чи акаунт службовий,
     // і на 3-й спробі за день сповістить власника й адміністрацію)
-    if(['auth/invalid-credential','auth/wrong-password','auth/too-many-requests','auth/user-disabled'].includes(code)&&!byNick)
+    if(['auth/invalid-credential','auth/wrong-password','auth/too-many-requests','auth/user-disabled'].includes(code))
       fetch('/.netlify/functions/login-fail',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({email,code})}).catch(()=>{});
     if(code==='auth/user-not-found'){

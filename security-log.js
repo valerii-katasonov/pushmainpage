@@ -40,21 +40,50 @@ export function loginRows(months){
   return rows.sort((a, b) => (b.last || 0) - (a.last || 0));
 }
 const STAFF = r => r && r !== 'parent' && r !== 'student';
+const KIND = { staff: 'співробітник', parent: 'батьки', student: 'учень' };
+// Підсумок для панелі на «Огляді»: скільки спроб сьогодні / за 7 днів, найактивніші
+export function failSummary(rows, now = Date.now()){
+  const day = 864e5, d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  const today = rows.filter(r => r.last >= d0.getTime()), week = rows.filter(r => r.last >= now - 7 * day);
+  const sum = l => l.reduce((s, r) => s + r.n, 0);
+  return { today: sum(today), week: sum(week), accounts: new Set(week.map(r => r.email)).size,
+    alarm: week.filter(r => r.n >= 10 || (r.kind === 'staff' && r.n >= 3)).length,
+    top: week.slice().sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 5) };
+}
+// ── Панель директора на «Огляді» ──
+window.paintFailPanel = async function(){
+  const box = document.getElementById('d-sec-panel'); if(!box) return;
+  try{
+    const u = currentUserData; if(!u || !getUserRoles(u).some(r => r === 'director' || r === 'administrator')){ box.hidden = true; return; }
+    const now = new Date(), yms = [1, 0].map(k => ymOf(now, k));
+    const months = await Promise.all(yms.map(ym => get(child(ref(db), `login_fail/${ym}`)).then(s => s.exists() ? s.val() : {})));
+    const s = failSummary(failRows(months));
+    const fmt = ts => new Date(ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    box.hidden = false;
+    box.innerHTML = `<div class="secp-h"><b>🔐 Невдалі спроби входу</b><button type="button" class="secp-all" onclick="openLoginLog()">Усі входи й спроби →</button></div>
+      <div class="secp-nums${s.alarm ? ' warn' : ''}"><span><b>${s.today}</b>сьогодні</span><span><b>${s.week}</b>за 7 днів</span><span><b>${s.accounts}</b>акаунтів</span><span><b>${s.alarm}</b>підозрілих</span></div>
+      ${s.top.length ? `<div class="secp-list">${s.top.map(r => `<div class="secp-row${r.n >= 10 || (r.kind === 'staff' && r.n >= 3) ? ' warn' : ''}" data-no-i18n>
+        <span><b>${escHtml(r.email)}</b><small>${KIND[r.kind] || ''}</small></span>
+        <span>${r.n}×<small>${fmt(r.last)}</small></span>
+        <span>${escHtml((r.ips[0] && r.ips[0].ip) || '—')}<small>${escHtml((r.ips[0] && [r.ips[0].city, r.ips[0].country].filter(Boolean).join(', ')) || '')}</small></span></div>`).join('')}</div>`
+        : '<p class="secp-ok">✅ За тиждень невдалих спроб не було.</p>'}`;
+  }catch(e){ box.hidden = true; }
+};
 // Невдалі спроби: рядок на акаунт × день, найсвіжіші зверху
 export function failRows(months){
   const rows = [];
   for(const m of months) for(const r of Object.values(m || {})) if(r && typeof r === 'object' && r.email && r.n)
-    rows.push({ email: String(r.email), n: Number(r.n) || 0, first: Number(r.first) || 0, last: Number(r.last) || 0,
+    rows.push({ email: String(r.email), kind: String(r.kind || 'staff'), n: Number(r.n) || 0, first: Number(r.first) || 0, last: Number(r.last) || 0,
       ips: Object.values(r.ips || {}).filter(i => i && typeof i === 'object').sort((a, b) => (b.n || 0) - (a.n || 0)) });
   return rows.sort((a, b) => b.last - a.last);
 }
 function failsHtml(rows){
-  if(!rows || !rows.length) return '<p class="sl-note sl-ok">✅ Невдалих спроб входу в службові акаунти за 3 місяці не було.</p>';
+  if(!rows || !rows.length) return '<p class="sl-note sl-ok">✅ Невдалих спроб входу за 3 місяці не було.</p>';
   const fmt = ts => new Date(ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   return `<details class="sl-fails"${rows.some(r => Date.now() - r.last < 7 * 864e5) ? ' open' : ''}><summary>⚠️ Невдалі спроби входу: ${rows.length} (акаунт × день)</summary>
     ${rows.slice(0, 100).map(r => `<div class="sl-row${r.n >= 3 ? ' warn' : ''}">
       <span class="sl-t">${fmt(r.last)}<small>${r.n}× за день</small></span>
-      <span class="sl-who" data-no-i18n><b>${escHtml(r.email)}</b><small>з ${fmt(r.first).slice(-5)}</small></span>
+      <span class="sl-who" data-no-i18n><b>${escHtml(r.email)}</b><small>${KIND[r.kind] || ''} · з ${fmt(r.first).slice(-5)}</small></span>
       <span class="sl-where" data-no-i18n>${r.ips.slice(0, 3).map(i => `<b>${escHtml(i.ip || '—')}${i.n > 1 ? ` ×${i.n}` : ''}</b><small>${escHtml([i.city, i.country].filter(Boolean).join(', ') || 'місто невідоме')}</small>`).join('')}</span>
       <span class="sl-dev" data-no-i18n>${r.ips.slice(0, 1).map(i => `<b>${escHtml(uaLabel(i.ua))}</b>`).join('')}</span>
       <span class="sl-tags">${r.n >= 10 ? '<i>багато спроб</i>' : ''}</span>
@@ -69,6 +98,8 @@ window.pingSecurityLog = async function(force){
     if(!getUserRoles(u).some(STAFF)) return;
     const key = 'ps_sl_' + auth.currentUser.uid;
     let last = 0; try{ last = Number(localStorage.getItem(key)) || 0; }catch(e){}
+    // Панель на «Огляді» директора — щоразу після входу
+    window.paintFailPanel?.();
     if(!force && Date.now() - last < PING_EVERY) return;
     const idToken = await authIdToken(); if(!idToken) return;
     const r = await fetch('/.netlify/functions/session-log', { method: 'POST', headers: { 'Content-Type': 'application/json' },

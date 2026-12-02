@@ -4667,6 +4667,18 @@ body.wn-open{overflow:hidden;}
 .sn{max-width:620px;width:100%;text-align:left;}
 /* ═══ 🔐 Входи співробітників (security-log.js) ═══ */
 .sl-open{margin-top:8px;}
+.secp-card{padding:12px 14px;}
+.secp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.secp-all{width:auto;margin:0;padding:5px 10px;font-size:.78rem;background:var(--surface-2);color:var(--brand-ink);border:1px solid var(--line);border-radius:8px;cursor:pointer;}
+.secp-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 6px;}
+.secp-nums span{display:flex;flex-direction:column;align-items:center;padding:6px 4px;border-radius:10px;background:var(--surface-2);font-size:.72rem;color:var(--ink-3);text-align:center;}
+.secp-nums b{font-size:1.2rem;color:var(--ink);}
+.secp-nums.warn span:last-child{background:var(--warn-soft);}
+.secp-row{display:grid;grid-template-columns:minmax(0,1.6fr) 70px minmax(0,1fr);gap:8px;padding:6px 2px;border-top:1px solid var(--line-soft);font-size:.8rem;align-items:center;}
+.secp-row span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;}
+.secp-row small{color:var(--ink-3);font-size:.7rem;}
+.secp-row.warn{background:var(--warn-soft);}
+.secp-ok{margin:4px 0 0;color:var(--ok);font-size:.82rem;}
 .sl-fails{margin:4px 0 10px;border:1px solid var(--warn-line);border-radius:10px;padding:6px 10px;background:var(--surface);}
 .sl-fails summary{cursor:pointer;font-weight:700;padding:4px 0;}
 .sl-ok{color:var(--ok);}
@@ -5595,6 +5607,8 @@ body.pt-open{overflow:hidden;}
           <button type="button" class="ui-btn ui-btn-2 d-att-stat" onclick="openAttStats()">📉 Статистика відсутності</button>
         </div>
       </div>
+      <!-- 🔐 Невдалі спроби входу всіх акаунтів (security-log.js) -->
+      <div id="d-sec-panel" class="ui-card secp-card" hidden></div>
       <h3 class="ui-h">Дії</h3>
       <div class="qa-groups"><div class="qa-group"><div class="qa-grid">
         <button onclick="openJournalModal('director')" class="qa-btn qa-journal"><span class="qa-ic" aria-hidden="true">📖</span><span class="qa-l">Журнал</span></button>
