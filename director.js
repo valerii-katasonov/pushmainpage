@@ -1400,17 +1400,28 @@ window.loadAbsenceDay=async function(){
   if(!box||!date)return;
   box.innerHTML='<p class="empty-msg is-loading">Завантаження...</p>';
   try{
-    const [absSnap,subSnap,schedSnap]=await Promise.all([
+    // Матрицю доступу й каталог предметів читаємо ТУТ САМІ. Раніше бралися
+    // глобальні, а їх заповнює лише вікно «Розклад»: не відкрив його в цьому
+    // вході — уроки без явного вчителя «нічиї», і разом з ними з екрана
+    // зникали призначені заміни (у базі вони лишалися).
+    const [absSnap,subSnap,schedSnap,accSnap,catSnap]=await Promise.all([
       get(child(ref(db),`staff_absence/${date}`)),
       get(child(ref(db),`substitutions/${date}`)),
-      get(child(ref(db),'schedules'))
+      get(child(ref(db),'schedules')),
+      get(child(ref(db),'teacher_access')).catch(()=>null),
+      get(child(ref(db),`subjects_catalog/${ACTIVE_YEAR}`)).catch(()=>null)
     ]);
     const abs=absSnap.exists()?absSnap.val():{};
     const subs=subSnap.exists()?subSnap.val():{};
     const scheds=schedSnap.exists()?schedSnap.val():{};
+    // Список учителів заповнюється на старті кабінету без очікування (і
+    // скидається при перезавантаженні) — якщо відкрили блок саме в цю мить,
+    // дочитуємо, інакше матриця доступу «не знайшла б» людей
+    if(!(window.globalTeachersList||[]).length)await loadTeachersListForDirector().catch(()=>{});
+    const whoTeaches=absTeacherResolver(accSnap&&accSnap.exists()?accSnap.val():{}, catSnap&&catSnap.exists()?catSnap.val():{}, window.globalTeachersList||[]);
     const keys=Object.keys(abs);
-    if(keys.length===0){box.innerHTML='<p class="empty-msg">Цього дня всі вчителі на місці.</p>';return;}
-    const dayName=dayKeys[new Date(date).getDay()];
+    const dayName=dayKeys[new Date(date+'T12:00:00').getDay()];
+    const shown=new Set();
     let html='';
     for(const se of keys){
       const a=abs[se], email=se.replace(/_/g,'.');
@@ -1424,7 +1435,7 @@ window.loadAbsenceDay=async function(){
             if(!l||l.type==='break')return;
             const sn=typeof l.subject==='string'?l.subject:(l.subject?.ua||'');
             let te=l.teacherEmail;
-            if(!te&&sn){const dt=window.getDefaultTeacher(cls,sn);if(dt)te=dt.email;}
+            if(!te&&sn){const dt=whoTeaches(cls,sn)||window.getDefaultTeacher(cls,sn);if(dt)te=dt.email;}
             // Урок-чергування: у навантаження вчителя він має потрапити,
             // якщо той веде хоч один предмет пари — за повною назвою «А / Б»
             // не знайшовся б жоден
@@ -1433,6 +1444,7 @@ window.loadAbsenceDay=async function(){
               if(mine)te=mine.teacher.email;}
             if(!te||te.toLowerCase()!==email.toLowerCase())return;
             const cover=subs[cls]&&subs[cls][idx];
+            if(cover)shown.add(`${cls}/${idx}`);
             lessons.push({cls,idx,sn,time:l.time||'',cover});
           });
         });
@@ -1452,7 +1464,7 @@ window.loadAbsenceDay=async function(){
               ${l.cover
                 ? `<span class="sa-cover">→ ${escHtml(l.cover.subName||l.cover.subEmail||'')}
                      <button class="sa-x" aria-label="Скасувати заміну для ${escHtml(l.sn)}" onclick="clearSubstitute('${escJs(l.cls)}',${l.idx})">✖</button></span>`
-                : `<select class="sa-pick" onchange="assignSubstitute('${escJs(l.cls)}',${l.idx},'${escJs(l.sn)}','${escJs(a.name||email)}',this.value)">
+                : `<select class="sa-pick" onchange="assignSubstitute('${escJs(l.cls)}',${l.idx},'${escJs(l.sn)}','${escJs(a.name||email)}',this.value,'${escJs(email)}',this,'${escJs(l.time)}')">
                      <option value="">— обрати заміну —</option>
                      ${(window.globalTeachersList||[]).filter(t=>t.email.toLowerCase()!==email.toLowerCase())
                         .map(t=>`<option value="${escHtml(t.email)}|${escHtml(t.name)}">${escHtml(t.name)}</option>`).join('')}
@@ -1460,9 +1472,53 @@ window.loadAbsenceDay=async function(){
             </div>`).join('')}
       </div>`;
     }
-    box.innerHTML=html;
+    // Заміни цього дня, які не прив'язалися до жодного уроку вище (змінився
+    // розклад, вчителя вже не відмічено, «Розумний підбір» на предмет) —
+    // показуємо окремо, щоб призначене ніколи не зникало з екрана мовчки.
+    const orphans=[];
+    for(const cls in subs)for(const idx in (subs[cls]||{})){
+      const c=subs[cls][idx];if(!c||typeof c!=='object'||shown.has(`${cls}/${idx}`))continue;
+      const slot=(scheds[cls]?.lessons?.[dayName]||[])[idx];
+      const item=Array.isArray(slot)?slot[0]:slot;
+      orphans.push({cls,idx,c,time:item&&item.time||''});
+    }
+    if(orphans.length)html+=`<div class="sa-card sa-orphans">
+        <div class="sa-head"><div><b>Інші заміни цього дня</b><div class="sa-mail">не прив'язані до відміченої відсутності</div></div></div>
+        ${orphans.map(o=>`<div class="sa-lesson">
+          <span class="sa-l-info">${escHtml(o.cls.replace('class_',''))} кл · ${escHtml(o.c.subject||'')}${o.time?` · ${escHtml(o.time)}`:''}${o.c.origName?` · замість ${escHtml(o.c.origName)}`:''}</span>
+          <span class="sa-cover">→ ${escHtml(o.c.subName||o.c.subEmail||'')}
+            <button class="sa-x" aria-label="Скасувати заміну для ${escHtml(o.c.subject||'')}" onclick="clearSubstitute('${escJs(o.cls)}','${escJs(String(o.idx))}')">✖</button></span>
+        </div>`).join('')}
+      </div>`;
+    box.innerHTML=html||'<p class="empty-msg">Цього дня всі вчителі на місці.</p>';
   }catch(e){box.innerHTML=`<p style="color:red;font-size:.8rem;">Помилка: ${escHtml(e.message)}</p>`;}
 };
+// Хто веде предмет у класі — для уроків, де вчителя в розкладі не вписано.
+// Спершу точний збіг предмета в матриці доступу, потім «всі предмети»,
+// потім каталог предметів (там учитель записаний поруч із предметом).
+export function absTeacherResolver(acc, catalog, teachers){
+  const low=x=>String(x||'').trim().toLowerCase();
+  const bySafe=se=>(teachers||[]).find(t=>t.safeEmail===se);
+  return (cls,subj)=>{
+    const nt=low(subj); let all=null;
+    for(const se in (acc||{})){
+      const a=acc[se]&&acc[se][cls]; if(!a)continue;
+      const list=(Array.isArray(a)?a:Object.values(a)).map(low);
+      const t=bySafe(se); if(!t)continue;
+      if(list.includes(nt))return{email:t.email,name:t.name};
+      if(!all&&list.includes('всі предмети'))all={email:t.email,name:t.name};
+    }
+    if(all)return all;
+    for(const k in ((catalog||{})[cls]||{})){
+      const r=catalog[cls][k], name=r&&typeof r==='object'?r.name:r;
+      if(low(name)!==nt||!r||typeof r!=='object')continue;
+      if(r.teacherEmail)return{email:r.teacherEmail,name:r.teacherName||r.teacherEmail};
+      const t=(teachers||[]).find(t=>low(t.name)===low(r.teacherName));
+      if(t)return{email:t.email,name:t.name};
+    }
+    return null;
+  };
+}
 window.markStaffAbsent=async function(){
   const date=document.getElementById('sa-date').value;
   const sel=document.getElementById('sa-teacher');
@@ -1480,16 +1536,25 @@ window.markStaffAbsent=async function(){
 window.unmarkStaffAbsent=async function(se){
   const date=document.getElementById('sa-date').value;
   if(!confirm('Прибрати відмітку про відсутність?\n\nПризначені заміни залишаться — приберіть їх окремо, якщо потрібно.'))return;
+  const was=await get(child(ref(db),`staff_absence/${date}/${se}`)).then(s=>s.exists()?s.val():null).catch(()=>null);
   await remove(ref(db,`staff_absence/${date}/${se}`));
+  logAction('staff_absent_clear',{target:(was&&(was.name||was.email))||se,date,value:(was&&was.reason)||''});
   showToast('Відмітку прибрано');
   window.loadAbsenceDay();
 };
-window.assignSubstitute=async function(cls,idx,subject,origName,val){
+window.assignSubstitute=async function(cls,idx,subject,origName,val,origEmail,el,time){
   if(!val)return;
   const date=document.getElementById('sa-date').value;
   const [subEmail,subName]=val.split('|');
+  // Підтвердження: раніше заміна зберігалася одразу при виборі в списку —
+  // випадкове коліщатко миші чи стрілка на клавіатурі вже призначали людину
+  const when=String(date).split('-').reverse().join('.');
+  if(!confirm(`Призначити заміну?\n\n${subName}\n${String(cls).replace('class_','')} кл · ${subject}${time?` · ${time}`:''} · ${when}\nзамість: ${origName}`)){
+    if(el)el.value='';
+    return;
+  }
   await set(ref(db,`substitutions/${date}/${cls}/${idx}`),
-            {subject,origName,subEmail,subName,by:currentUserData?.email||'',ts:Date.now()});
+            {subject,origName,...(origEmail?{origEmail}:{}),subEmail,subName,by:currentUserData?.email||'',ts:Date.now()});
   await grantTempAccess(emailKey(subEmail),cls,subject,date).catch(e=>console.warn('Тимчасовий доступ:',e.message));
   logAction('substitute',{cls,subject,date,target:subName,from:origName});
   showToast(`✅ Заміна: ${subName}`);
@@ -1500,6 +1565,7 @@ window.clearSubstitute=async function(cls,idx){
   // Хто був на заміні — щоб перерахувати його тимчасовий доступ
   const was=await get(child(ref(db),`substitutions/${date}/${cls}/${idx}`)).then(s=>s.exists()?s.val():null).catch(()=>null);
   await remove(ref(db,`substitutions/${date}/${cls}/${idx}`));
+  logAction('substitute_clear',{cls,subject:was&&was.subject||'',date,target:was&&was.subName||'',from:was&&was.origName||''});
   if(was&&was.subEmail)await recomputeTempAccess(emailKey(was.subEmail),cls,localDateString,emailKey).catch(e=>console.warn('Тимчасовий доступ:',e.message));
   showToast('Заміну прибрано');
   window.loadAbsenceDay();
@@ -1622,62 +1688,156 @@ async function auditFetch(ym, before){
   return out;   // у порядку ключів: перший — найстаріший у цій порції
 }
 
+// ── Фільтри журналу (tests-audit-filters.mjs) ──
+// f = {action, text, from:'РРРР-ММ-ДД', to, t1:'ГГ:ХХ', t2, who:uid|'n:імʼя', cls, ctx:{who, from, to (мс)}}
+// users = {uid: {email}} — пошта акаунта: імʼя в профілі можна вписати будь-яке, пошта однозначна.
+const p2=n=>String(n).padStart(2,'0');
+export const auditDay=ts=>{const d=new Date(ts);return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;};
+export const auditHm=ts=>{const d=new Date(ts);return `${p2(d.getHours())}:${p2(d.getMinutes())}`;};
+export const auditWho=r=>r.uid?r.uid:'n:'+(r.actor||'—');
+export function auditFilter(rows,f,users){
+  f=f||{};users=users||{};
+  const q=String(f.text||'').trim().toLowerCase();
+  return rows.filter(r=>{
+    if(f.ctx){ if(auditWho(r)!==f.ctx.who||r.ts<f.ctx.from||r.ts>f.ctx.to)return false; return true; }
+    if(f.action&&r.action!==f.action)return false;
+    if(f.who&&auditWho(r)!==f.who)return false;
+    if(f.cls&&r.cls!==f.cls)return false;
+    const day=auditDay(r.ts);
+    if(f.from&&day<f.from)return false;
+    if(f.to&&day>f.to)return false;
+    if(f.t1||f.t2){
+      const hm=auditHm(r.ts), a=f.t1||'00:00', b=f.t2||'23:59';
+      // 22:00–06:00 — через північ
+      if(a<=b ? (hm<a||hm>b) : (hm<a&&hm>b))return false;
+    }
+    if(q&&!(JSON.stringify(r)+' '+((users[r.uid]||{}).email||'')).toLowerCase().includes(q))return false;
+    return true;
+  });
+}
+export function auditBits(r){
+  const bits=[];
+  if(r.cls)bits.push(`${String(r.cls).replace('class_','')} кл.`);
+  if(r.target)bits.push(String(r.target));
+  if(r.subject)bits.push(String(r.subject));
+  if(r.value)bits.push(String(r.value));
+  if(r.from)bits.push(`було: ${r.from}`);
+  if(r.date)bits.push(String(r.date).split('-').reverse().join('.'));
+  return bits;
+}
+// CSV для Excel: «;», BOM, захист від формул
+export function auditCsv(rows,users,labels){
+  const cell=v=>{let s=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const head=['Дата','Час','Дія','Деталі','Хто','Пошта акаунта','Роль','Пристрій'];
+  return '﻿'+[head,...rows.map(r=>[auditDay(r.ts).split('-').reverse().join('.'),auditHm(r.ts),(labels||{})[r.action]||r.action,
+    auditBits(r).join(' · '),r.actor||'',(users[r.uid]||{}).email||'',r.role||'',r.dev||''])].map(l=>l.map(cell).join(';')).join('\r\n');
+}
+let auditUsers={}, auditCtx=null;
+function auditF(){
+  const v=id=>(document.getElementById(id)||{}).value||'';
+  return {action:v('audit-action'),text:v('audit-search'),from:v('audit-from'),to:v('audit-to'),t1:v('audit-t1'),t2:v('audit-t2'),
+          who:v('audit-who'),cls:v('audit-cls'),ctx:auditCtx};
+}
+// Список «Хто» і «Клас» — з того, що завантажено (вибране лишається)
+function fillAuditPickers(){
+  const who=document.getElementById('audit-who'), cls=document.getElementById('audit-cls');
+  if(who){
+    const cur=who.value, seen=new Map();
+    auditRows.forEach(r=>{const k=auditWho(r);if(!seen.has(k))seen.set(k,`${r.actor||'—'}${(auditUsers[r.uid]||{}).email?` (${auditUsers[r.uid].email})`:''}`);});
+    who.innerHTML='<option value="">— усі люди —</option>'+[...seen].sort((a,b)=>a[1].localeCompare(b[1],'uk'))
+      .map(([k,l])=>`<option value="${escHtml(k)}"${k===cur?' selected':''}>${escHtml(l)}</option>`).join('');
+  }
+  if(cls){
+    const cur=cls.value, list=[...new Set(auditRows.map(r=>r.cls).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'uk',{numeric:true}));
+    cls.innerHTML='<option value="">— усі класи —</option>'+list.map(c=>`<option value="${escHtml(c)}"${c===cur?' selected':''}>${escHtml(String(c).replace('class_','')+' клас')}</option>`).join('');
+  }
+}
 function renderAuditRows(){
   const box=document.getElementById('audit-list');
   if(!box)return;
-  const fAction=document.getElementById('audit-action').value;
-  const fText=document.getElementById('audit-search').value.trim().toLowerCase();
-  let rows=auditRows.slice().sort((a,b)=>b.ts-a.ts);
-  const loaded=rows.length;
-  if(fAction)rows=rows.filter(r=>r.action===fAction);
-  if(fText)rows=rows.filter(r=>JSON.stringify(r).toLowerCase().includes(fText));
+  const f=auditF();
+  const all=auditRows.slice().sort((a,b)=>b.ts-a.ts);
+  const loaded=all.length;
+  const rows=auditFilter(all,f,auditUsers);
+  const filtered=!!(f.action||f.text||f.from||f.to||f.t1||f.t2||f.who||f.cls||f.ctx);
+  const ctxBar=document.getElementById('audit-ctx');
+  if(ctxBar){
+    ctxBar.hidden=!auditCtx;
+    if(auditCtx)ctxBar.innerHTML=`🔍 Усі дії <b>${escHtml(auditCtx.label)}</b> з ${auditHm(auditCtx.from)} до ${auditHm(auditCtx.to)} (${auditDay(auditCtx.from).split('-').reverse().join('.')}) <button type="button" class="audit-ctx-x" onclick="auditContext(null)">✕ Повернути фільтри</button>`;
+  }
+  window._auditShown=rows;
   const more=auditMore
     ? `<button type="button" class="audit-more" onclick="loadAuditMore()"${auditBusy?' disabled':''}>`
       + (auditBusy?'⏳ Читаю...':`↓ Показати ще ${AUDIT_PAGE} старіших`)+'</button>'
+      + (auditBusy?'':`<button type="button" class="audit-more" onclick="loadAuditAll()">⏬ Дочитати весь місяць</button>`)
     : '<p class="empty-msg" style="font-size:.75rem;">Це всі записи за місяць.</p>';
   const head=`<p style="font-size:.75rem;color:var(--ink-3);margin:0 0 6px 0;">`
-    + (fAction||fText ? `Знайдено ${rows.length} серед ${loaded} завантажених` : `Завантажено ${loaded} записів`)
+    + (filtered ? `Знайдено ${rows.length} серед ${loaded} завантажених` : `Завантажено ${loaded} записів`)
     + (auditMore?' · за місяць є старіші':' · це весь місяць')+'</p>';
   if(rows.length===0){
-    box.innerHTML=head+`<p class="empty-msg">${(fAction||fText)
-      ? 'Серед завантажених нічого не знайдено.'+(auditMore?' Дочитайте старіші й спробуйте ще раз.':'')
+    box.innerHTML=head+`<p class="empty-msg">${filtered
+      ? 'Серед завантажених нічого не знайдено.'+(auditMore?' Дочитайте старіші й спробуйте ще раз (кнопка «Дочитати весь місяць» нижче).':'')
       : 'Записів немає.'}</p>`+more;
     return;
   }
   const fmt=ts=>{const d=new Date(ts);return d.toLocaleString('uk-UA',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});};
   box.innerHTML=head+rows.map(r=>{
-    // Деталі показуємо лише ті, що є — щоб рядок не рябів порожнечею
-    const bits=[];
-    if(r.cls)bits.push(`${escHtml(String(r.cls).replace('class_',''))} кл.`);
-    if(r.target)bits.push(escHtml(r.target));
-    if(r.subject)bits.push(escHtml(r.subject));
-    if(r.value)bits.push(`<b>${escHtml(r.value)}</b>`);
-    if(r.from)bits.push(`було: ${escHtml(r.from)}`);
-    if(r.date)bits.push(escHtml(String(r.date).split('-').reverse().join('.')));
+    const bits=auditBits(r).map(escHtml);
+    if(r.value){const i=bits.indexOf(escHtml(String(r.value)));if(i>=0)bits[i]=`<b>${bits[i]}</b>`;}
+    const em=(auditUsers[r.uid]||{}).email;
     return `<div class="audit-row">
       <span class="audit-time">${fmt(r.ts)}</span>
       <span class="audit-act">${escHtml(AUDIT_LABELS[r.action]||r.action)}</span>
       <span class="audit-det">${bits.join(' · ')}</span>
-      <span class="audit-who">${escHtml(r.actor||'—')}</span>
+      <span class="audit-who">${escHtml(r.actor||'—')}${em?` <small class="audit-em">${escHtml(em)}</small>`:''}${r.dev?` <button type="button" class="audit-dev" data-dev="${escHtml(String(r.dev))}" title="Входи з цього пристрою">· пристрій ${escHtml(String(r.dev).slice(0,6))}</button>`:''}
+        <button type="button" class="audit-near" data-near="${escHtml(r.__k||'')}" title="Що ця людина робила за ±30 хвилин" aria-label="Дії поруч">🔍 поруч</button></span>
     </div>`;
   }).join('')+more;
 }
-
+// «Що робила поруч»: усі дії того самого акаунта ±30 хв (поверх фільтрів, які потім повертаються)
+window.auditContext=function(k){
+  if(!k){auditCtx=null;renderAuditRows();return;}
+  const r=auditRows.find(x=>x.__k===k);if(!r)return;
+  auditCtx={who:auditWho(r),from:r.ts-30*60000,to:r.ts+30*60000,label:`${r.actor||'—'}${(auditUsers[r.uid]||{}).email?` (${auditUsers[r.uid].email})`:''}`};
+  renderAuditRows();
+  document.getElementById('audit-ctx')?.scrollIntoView({block:'nearest'});
+};
+window.auditFiltersChanged=function(){auditCtx=null;renderAuditRows();};
+window.auditCsvDownload=function(){
+  const rows=window._auditShown||[];
+  if(!rows.length)return showToast('Немає що зберегти — спершу змініть фільтри');
+  const url=URL.createObjectURL(new Blob([auditCsv(rows,auditUsers,AUDIT_LABELS)],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=`zhurnal-dii-${auditYm||'misyac'}.csv`;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+// Дочитати весь місяць (до 20 сторінок по 500 — з запасом на шкільний місяць)
+window.loadAuditAll=async function(){
+  for(let i=0;i<20&&auditMore&&!auditBusy;i++) await window.loadAuditMore();
+};
 window.loadAuditLog=async function(){
   const box=document.getElementById('audit-list');
   if(!box)return;
   const ym=document.getElementById('audit-month').value||localDateString.slice(0,7);
   // Зміна фільтра чи пошуку не має перечитувати базу: усе, що завантажено,
   // уже в памʼяті. Читаємо лише коли змінився місяць.
-  if(ym===auditYm){ renderAuditRows(); return; }
-  auditYm=ym; auditRows=[]; auditOldest=''; auditMore=true;
+  // Будь-яка зміна фільтра/пошуку знімає режим «поруч» — інакше зміни «нічого б не робили»
+  if(ym===auditYm){ auditCtx=null; renderAuditRows(); return; }
+  auditYm=ym; auditRows=[]; auditOldest=''; auditMore=true; auditCtx=null;
+  // Межі дат — у межах обраного місяця
+  const [yy,mm]=ym.split('-').map(Number), last=new Date(yy,mm,0).getDate();
+  ['audit-from','audit-to'].forEach(id=>{const el=document.getElementById(id);if(el){el.min=`${ym}-01`;el.max=`${ym}-${p2(last)}`;if(el.value&&el.value.slice(0,7)!==ym)el.value='';}});
+  // Пошта акаунтів — один раз
+  if(!Object.keys(auditUsers).length){
+    try{const us=await getUsersSnap();const u=us.exists()?us.val():{};auditUsers=Object.fromEntries(Object.entries(u).map(([id,x])=>[id,{email:String((x&&x.email)||'')}]));}catch(e){}
+  }
   box.innerHTML='<p class="empty-msg is-loading">Завантаження...</p>';
   try{
     const page=await auditFetch(ym,'');
     auditRows=page;
     auditOldest=page.length?page[0].__k:'';
     auditMore=page.length===AUDIT_PAGE;
-    if(!page.length){box.innerHTML='<p class="empty-msg">За цей місяць записів немає.</p>';return;}
+    if(!page.length){box.innerHTML='<p class="empty-msg">За цей місяць записів немає.</p>';fillAuditPickers();return;}
+    fillAuditPickers();
     renderAuditRows();
   }catch(e){box.innerHTML=`<p style="color:red;font-size:.8rem;">Помилка: ${escHtml(e.message)}</p>`;}
 };
@@ -1687,7 +1847,7 @@ window.loadAuditMore=async function(){
   auditBusy=true; renderAuditRows();
   try{
     const page=await auditFetch(auditYm,auditOldest);
-    if(page.length){ auditRows=page.concat(auditRows); auditOldest=page[0].__k; }
+    if(page.length){ auditRows=page.concat(auditRows); auditOldest=page[0].__k; fillAuditPickers(); }
     auditMore=page.length===AUDIT_PAGE;
   }catch(e){
     showToast('Не вдалося дочитати журнал: '+(e.message||''));
@@ -1702,6 +1862,15 @@ window.fillAuditActions=function(){
     Object.entries(AUDIT_LABELS).map(([k,v])=>`<option value="${k}">${escHtml(v)}</option>`).join('');
   const m=document.getElementById('audit-month');
   if(m&&!m.value)m.value=localDateString.slice(0,7);
+  // Клік по пристрою — журнал входів із цим пристроєм; «🔍 поруч» — дії ±30 хв
+  const box=document.getElementById('audit-list');
+  if(box&&!box.dataset.wired){
+    box.dataset.wired='1';
+    box.addEventListener('click',e=>{
+      const dv=e.target.closest('[data-dev]');if(dv){window.openLoginLog?.(dv.dataset.dev);return;}
+      const nr=e.target.closest('[data-near]');if(nr)window.auditContext(nr.dataset.near);
+    });
+  }
 };
 // ══════════ AI: ЧЕРНЕТКА ОГОЛОШЕННЯ ДЛЯ БАТЬКІВ ══════════
 // У сервіс іде лише те, що директор написав сам. Жодних даних із бази.

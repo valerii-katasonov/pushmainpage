@@ -2425,7 +2425,7 @@ window.removeStickerFromStats=async function(sid,key,scope,reason,note,button){
     const patch={};
     removed.forEach(item=>{patch[`stickers/${cache.cls}/${item.sourceKey}/${item.key}`]=null;});
     patch[`audit_log/${localDateString.slice(0,7)}/${auditKey}`]={
-      ts:now,uid:auth.currentUser?.uid||'',actor,role,action:'sticker_remove',
+      ts:now,uid:auth.currentUser?.uid||'',actor,role,dev:window.deviceId?.()||'',action:'sticker_remove',
       cls:cache.cls,studentId:sid,studentName:student.name,target:student.name,
       subject:entry.subject,date:entry.date,reason,
       note:String(note||'').trim().slice(0,160),count:removed.length,

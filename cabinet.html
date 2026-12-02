@@ -2162,6 +2162,15 @@
     .audit-act{font-weight:700;color:var(--ink);}
     .audit-det{grid-column:2;color:var(--ink-2);word-break:break-word;}
     .audit-who{grid-column:2;color:var(--ink-3);font-size:.75rem;}
+    .audit-em{color:var(--ink-3);}
+    .audit-dev,.audit-near{width:auto;margin:0 0 0 4px;padding:1px 6px;font-size:.7rem;line-height:1.4;background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line);border-radius:999px;cursor:pointer;}
+    .audit-flt{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-top:6px;}
+    .audit-flt label{display:flex;flex-direction:column;font-size:.72rem;color:var(--ink-3);margin:0;}
+    .audit-flt input,.audit-flt select{margin-top:2px;}
+    .audit-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+    .audit-tools .ui-btn{width:auto;margin:0;}
+    .audit-ctx{margin:8px 0 0;padding:7px 10px;border-radius:8px;background:var(--warn-soft);border:1px solid var(--warn-line);font-size:.78rem;}
+    .audit-ctx-x{width:auto;margin:0 0 0 6px;padding:2px 8px;font-size:.72rem;}
     @media(min-width:900px){
       .audit-row{grid-template-columns:78px 210px 1fr 150px;align-items:baseline;}
       .audit-det,.audit-who{grid-column:auto;}
@@ -4656,6 +4665,25 @@ body.wn-open{overflow:hidden;}
 .d-att-stat{width:auto;margin-top:10px;}
 /* ═══ 🧹 Самовписані імена учнів (student-names.js) ═══ */
 .sn{max-width:620px;width:100%;text-align:left;}
+/* ═══ 🔐 Входи співробітників (security-log.js) ═══ */
+.sl-open{margin-top:8px;}
+.sl-fails{margin:4px 0 10px;border:1px solid var(--warn-line);border-radius:10px;padding:6px 10px;background:var(--surface);}
+.sl-fails summary{cursor:pointer;font-weight:700;padding:4px 0;}
+.sl-ok{color:var(--ok);}
+.audit-dev{color:var(--ink-3);font-size:.7rem;}
+.sl{max-width:860px;width:100%;text-align:left;}
+.sl-h{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.sl-h h3{margin:0;}
+.sl-x{width:auto;margin:0;padding:6px 10px;}
+.sl-note{font-size:.8rem;color:var(--ink-2);margin:6px 0 8px;}
+.sl-list{margin-top:8px;max-height:60vh;overflow-y:auto;}
+.sl-row{display:grid;grid-template-columns:92px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 6px;border-top:1px solid var(--line);font-size:.82rem;}
+.sl-row.warn{background:var(--warn-soft);}
+.sl-row span{min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere;}
+.sl-row small{color:var(--ink-3);font-size:.72rem;}
+.sl-tags{flex-direction:row!important;gap:4px;flex-wrap:wrap;}
+.sl-tags i{font-style:normal;font-size:.7rem;font-weight:700;padding:2px 6px;border-radius:999px;background:var(--warn);color:var(--on-fill);}
+@media (max-width:640px){.sl-row{grid-template-columns:1fr 1fr;}.sl-t{grid-column:1/-1;flex-direction:row!important;gap:8px;}}
 .sn-h{display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .sn-h h3{margin:0;border:none;padding:0;text-align:left;}
 .sn-x{width:44px;height:44px;min-height:0;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink);cursor:pointer;flex:none;}
@@ -5948,7 +5976,20 @@ body.pt-open{overflow:hidden;}
               <option value="">— усі дії —</option>
             </select>
           </div>
-          <input type="search" id="audit-search" placeholder="Пошук: учень, предмет, email..." oninput="loadAuditLog()" style="margin-top:6px;">
+          <input type="search" id="audit-search" placeholder="Пошук: учень, предмет, email, пристрій..." oninput="loadAuditLog()" style="margin-top:6px;">
+          <div class="audit-flt">
+            <label>З дня<input type="date" id="audit-from" onchange="auditFiltersChanged()"></label>
+            <label>по<input type="date" id="audit-to" onchange="auditFiltersChanged()"></label>
+            <label>Час з<input type="time" id="audit-t1" onchange="auditFiltersChanged()"></label>
+            <label>до<input type="time" id="audit-t2" onchange="auditFiltersChanged()"></label>
+            <select id="audit-who" onchange="auditFiltersChanged()" aria-label="Хто"><option value="">— усі люди —</option></select>
+            <select id="audit-cls" onchange="auditFiltersChanged()" aria-label="Клас"><option value="">— усі класи —</option></select>
+          </div>
+          <div class="audit-tools">
+            <button type="button" class="ui-btn ui-btn-2" onclick="auditCsvDownload()">⬇️ CSV того, що показано</button>
+            <button type="button" class="ui-btn ui-btn-2 sl-open" onclick="openLoginLog()">🔐 Входи співробітників: IP, місто, пристрій</button>
+          </div>
+          <p id="audit-ctx" class="audit-ctx" hidden></p>
           <div id="audit-list" style="margin-top:9px;max-height:52vh;overflow-y:auto;"><p class="empty-msg is-loading">Завантаження...</p></div>
         </div>
       </details>
@@ -7994,6 +8035,7 @@ function openAppReach(){
 <script type="module" src="student-names.js"></script>
 <script type="module" src="att-stats.js"></script>
 <script type="module" src="awards.js"></script>
+<script type="module" src="security-log.js"></script>
 <script type="module" src="breaks.js"></script>
 <script type="module" src="subjects.js"></script>
 <script type="module" src="alternating.js"></script>

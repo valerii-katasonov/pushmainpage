@@ -2474,7 +2474,7 @@ window.saveProfile=async function(){
   const fName=document.getElementById('profile-first-name').value.trim();const lName=document.getElementById('profile-last-name').value.trim();
   const fileInput=document.getElementById('profile-photo');const newPass=document.getElementById('profile-new-pass').value.trim();
   const btn=document.getElementById('btn-save-profile');btn.disabled=true;btn.innerText="⏳ Збереження...";
-  if(newPass){if(newPass.length<6){alert("Пароль мінімум 6 символів!");btn.disabled=false;btn.innerText="💾 Зберегти";return;}try{await updatePassword(auth.currentUser,newPass);document.getElementById('profile-new-pass').value='';}catch(e){if(e.code==='auth/requires-recent-login')alert("Для зміни пароля потрібно переввійти.");else alert("Помилка: "+e.message);btn.disabled=false;btn.innerText="💾 Зберегти";return;}}
+  if(newPass){if(newPass.length<6){alert("Пароль мінімум 6 символів!");btn.disabled=false;btn.innerText="💾 Зберегти";return;}try{await updatePassword(auth.currentUser,newPass);document.getElementById('profile-new-pass').value='';logAction('password_change',{target:auth.currentUser.email||''});}catch(e){if(e.code==='auth/requires-recent-login')alert("Для зміни пароля потрібно переввійти.");else alert("Помилка: "+e.message);btn.disabled=false;btn.innerText="💾 Зберегти";return;}}
   let photoURL=currentUserData.photoURL||"https://cdn-icons-png.flaticon.com/512/149/149071.png";
   if(fileInput.files.length>0){
     btn.innerText='⏳ Обробляю фото...';
@@ -3283,6 +3283,8 @@ window.openFromNotification = function(screenId, attempt = 0){
 };
 
 async function initUserSession(){
+  // 🔐 Журнал входів службових акаунтів (IP, пристрій) — security-log.js
+  setTimeout(()=>window.pingSecurityLog?.(),2500);
   initModalScrollLock();   // фон під вікнами не прокручується (важливо для iPhone)
   renderMasterBanner();    // червона смуга, якщо ввімкнено режим налагодження
   renderAppVersion();      // один рядок версії під кнопкою виходу
@@ -3488,10 +3490,26 @@ export const AUDIT_LABELS={
   pass_reset:'🔑 Скидання пароля', schedule_publish:'🗓️ Розклад опубліковано',
   bell_apply:'🔔 Розклад дзвінків', curriculum:'📅 Календарний план',
   grade_type:'🎯 Типи оцінок', year_rollover:'🎓 Перехід на новий рік',
-  student_names_clean:'🧹 Самовписані імена учнів прибрано'
+  student_names_clean:'🧹 Самовписані імена учнів прибрано',
+  substitute_clear:'❌ Заміну скасовано',
+  staff_absent_clear:'↩️ Відсутність учителя знято', password_change:'🔑 Пароль змінено в профілі'
 };
 // Виклик навмисно «тихий» і без await: запис у журнал не має ані
 // сповільнювати основну дію, ані зривати її, якщо не вдався.
+// Мітка пристрою (браузера) — випадкова, живе в цьому браузері. Нею журнал
+// дій звʼязується з журналом входів (security-log.js): видно, з якого
+// пристрою зроблено дію. Не персональні дані, а лише «той самий браузер».
+let devCache='';
+export function deviceId(){
+  if(devCache)return devCache;
+  try{devCache=localStorage.getItem('ps_dev')||'';}catch(e){}
+  if(!/^[a-z0-9]{6,16}$/.test(devCache)){
+    devCache=Math.random().toString(36).slice(2,10).padEnd(8,'0');
+    try{localStorage.setItem('ps_dev',devCache);}catch(e){}
+  }
+  return devCache;
+}
+window.deviceId=deviceId;
 export function logAction(action,details={}){
   try{
     const u=currentUserData||{};
@@ -3503,6 +3521,7 @@ export function logAction(action,details={}){
       uid:auth.currentUser?.uid||'',
       actor:name,
       role:u.role||'',
+      dev:deviceId(),
       action,
       ...details
     }).catch(()=>{});
@@ -5377,6 +5396,11 @@ window.submitLogin=async function(ev){
   }catch(err){
     setBusy('btn-login-submit',false,'Увійти');
     const code=err&&err.code||'';
+    // 🔐 Невдала спроба — у журнал (сервер сам перевірить, чи акаунт службовий,
+    // і на 3-й спробі за день сповістить власника й адміністрацію)
+    if(['auth/invalid-credential','auth/wrong-password','auth/too-many-requests','auth/user-disabled'].includes(code)&&!byNick)
+      fetch('/.netlify/functions/login-fail',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email,code})}).catch(()=>{});
     if(code==='auth/user-not-found'){
       // Акаунт учня створює хтось із батьків — самостійного «першого входу»
       // за нікнеймом не буває, тож не пропонуємо його.
