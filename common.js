@@ -1480,6 +1480,73 @@ export function escHtml(s){
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
+// ══════════ ЗОВНІШНІ ПОСИЛАННЯ: клікабельні, але з попередженням ══════════
+// У чаті посилання були простим текстом. Тепер вони клікабельні, але перед
+// переходом на сторонній сайт портал питає: «Ви переходите на …». Чат — улюблене
+// місце шахраїв («оплатіть тут», «увійдіть, щоб побачити оцінки»), тож у
+// вікні — домен великими літерами й прохання не вводити там пароль від порталу.
+// Посилання на сам портал (push.school) відкриваються одразу.
+//
+// linkifyExternal приймає ВЖЕ ЕКРАНОВАНИЙ текст (escHtml) і лише обгортає
+// адреси в <a class="ext-link">: жодної розмітки з тексту не пропускає.
+export const OWN_HOSTS = ['push.school', 'www.push.school'];
+const TRAIL = /(?:[.,;:!?)\]»”…]|&quot;|&#39;|&gt;)+$/;
+export function linkifyExternal(escaped){
+  return String(escaped || '').replace(/(^|[\s(«“])((?:https?:\/\/|www\.)[^\s<]+)/gi, (m, pre, raw) => {
+    const tail = (raw.match(TRAIL) || [''])[0];
+    const url = tail ? raw.slice(0, -tail.length) : raw;
+    if(!url || /^(https?:\/\/|www\.)$/i.test(url)) return m;
+    const href = /^www\./i.test(url) ? 'https://' + url : url;
+    return `${pre}<a href="${href}" class="ext-link" target="_blank" rel="noopener noreferrer nofollow">${url}</a>${tail}`;
+  });
+}
+// Що показати у вікні: домен, чи це наш портал, тривожні ознаки
+export function extLinkInfo(url, here = (typeof location !== 'undefined' ? location.hostname : '')){
+  let u; try{ u = new URL(url); }catch(e){ return null; }
+  if(!/^https?:$/.test(u.protocol)) return null;
+  const host = u.hostname.toLowerCase();
+  const own = OWN_HOSTS.includes(host) || (!!here && host === here);
+  const warns = [];
+  if(!own && /push.?school|pushschool/i.test(host)) warns.push('Адреса схожа на портал школи, але це ІНШИЙ сайт.');
+  if(/(^|\.)xn--/.test(host)) warns.push('В адресі незвичні символи — так часто маскують підробні сайти.');
+  if(u.username || u.password) warns.push('Посилання містить прихований логін — це ознака обману.');
+  if(/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) warns.push('Замість назви сайту — цифрова адреса.');
+  if(u.protocol === 'http:') warns.push('Зʼєднання не захищене (http).');
+  return { href: u.href, host, own, warns };
+}
+function extLinkPrompt(url){
+  const info = extLinkInfo(url);
+  if(!info) return;
+  if(info.own){ location.href = info.href; return; }
+  document.querySelectorAll('.xl-ov').forEach(x => x.remove());
+  const ov = document.createElement('div');
+  ov.className = 'modal-overlay xl-ov'; ov.style.display = 'flex'; ov.style.zIndex = '1100';
+  ov.innerHTML = `<div class="modal-content xl" role="alertdialog" aria-modal="true" aria-labelledby="xl-t">
+    <h3 id="xl-t">↗️ Перехід на сторонній сайт</h3>
+    <p class="xl-host" data-no-i18n>${escHtml(info.host)}</p>
+    <p class="xl-url" data-no-i18n>${escHtml(info.href)}</p>
+    ${info.warns.map(w => `<p class="xl-warn">⚠️ ${escHtml(w)}</p>`).join('')}
+    <p class="xl-note">Ви залишаєте Push School. Школа не відповідає за вміст цього сайту.
+      <b>Не вводьте там пароль від порталу</b>, дані банківської картки чи коди з SMS, якщо не впевнені, що сайт справжній.</p>
+    <div class="xl-btns"><button type="button" class="ui-btn ui-btn-2" data-xl="no">Скасувати</button>
+      <button type="button" class="ui-btn ui-btn-1" data-xl="go">Перейти ↗</button></div></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.addEventListener('click', e => {
+    if(e.target === ov || e.target.closest('[data-xl="no"]')) return close();
+    if(e.target.closest('[data-xl="go"]')){ close(); window.open(info.href, '_blank', 'noopener,noreferrer'); }
+  });
+  ov.addEventListener('keydown', e => { if(e.key === 'Escape') close(); });
+  ov.querySelector('[data-xl="no"]').focus();
+}
+window.extLinkPrompt = extLinkPrompt;
+// Перехоплюємо клік ДО обробників чату (реакції тощо): фаза захоплення
+if(typeof document !== 'undefined') document.addEventListener('click', e => {
+  const a = e.target && e.target.closest && e.target.closest('a.ext-link');
+  if(!a) return;
+  e.preventDefault(); e.stopPropagation();
+  extLinkPrompt(a.getAttribute('href'));
+}, true);
 // Only http(s) URLs are allowed to be rendered as href targets — same principle
 // as the save-side check in saveTextbook(), applied at RENDER time too so a
 // javascript:-URL already sitting in Firebase can't become a live link.

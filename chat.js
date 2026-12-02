@@ -27,7 +27,7 @@
 // ═══════════════════════════════════════════════════════════════
 import { ref, set, get, child, push, update, onValue }
   from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
-import { db, auth, currentUserData, showToast, escHtml, escJs, isTeacherRole, getUsersSnap, logAction, notifyEvent, initials, avatarColor, chatTime, chatDayLabel, getParentLinks, emailKey } from './common.js';
+import { db, auth, currentUserData, showToast, escHtml, escJs, linkifyExternal, isTeacherRole, getUsersSnap, logAction, notifyEvent, initials, avatarColor, chatTime, chatDayLabel, getParentLinks, emailKey } from './common.js';
 
 const safe  = e => emailKey(e||'');
 const unsafe = se => String(se||'').replace(/_/g,'.');
@@ -447,7 +447,7 @@ function renderMessages(){
     const time = new Date(m.time).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'});
     html += `<div class="ms ${isMe?'me':'they'}${grouped?' grp':''}${last?' last':''}${big?' big':''}" data-mid="${escHtml(m.id)}">
       ${showName ? `<div class="ms-from" style="color:${senderColor(m.from)}">${escHtml(m.fromName||'')}</div>` : ''}
-      <div class="ms-text">${escHtml(m.text)}<span class="ms-meta"><span class="ms-t">${time}</span>${tick}</span></div>
+      <div class="ms-text">${linkifyExternal(escHtml(m.text))}<span class="ms-meta"><span class="ms-t">${time}</span>${tick}</span></div>
       ${reactionsHtml(m)}
       <button type="button" class="ms-react-btn" data-react-open="${escHtml(m.id)}" aria-label="Реакція" title="Реакція">☺</button>
     </div>`;
