@@ -4006,6 +4006,13 @@ article.is-collapsed .nw-foot,article.is-collapsed .fn-foot{display:none;}
 .st-danger .st-ic{background:var(--danger-soft);} .st-danger b{color:var(--danger);}
 .st-ok .st-ic{background:var(--ok-soft);}         .st-ok b{color:var(--ok);}
 .st-brand .st-ic{background:var(--brand-soft);}   .st-brand b{color:var(--brand-deep);}
+/* Плитка, чия розгортка зараз відкрита, — «натиснута»: кольорова рамка й тло її кольору */
+.t-today .ui-tiles .st-tile.is-on{transform:none;border-width:2px;box-shadow:inset 0 2px 6px rgba(0,0,0,.12);}
+.st-tile.is-on.st-brand{border-color:var(--brand-deep);background:var(--brand-soft);}
+.st-tile.is-on.st-ok{border-color:var(--ok);background:var(--ok-soft);}
+.st-tile.is-on.st-warn{border-color:var(--warn);background:var(--warn-soft);}
+.st-tile.is-on.st-danger{border-color:var(--danger);background:var(--danger-soft);}
+.st-tile.is-on .st-ic{background:var(--surface);}
 @media (max-width:560px){
   .t-today:not(.d-today) .ui-tiles .st-tile{grid-template-columns:1fr;grid-template-rows:auto auto auto;justify-items:center;text-align:center;padding:12px 6px;row-gap:4px;}
   .t-today:not(.d-today) .st-ic{grid-row:auto;width:38px;height:38px;font-size:1.1rem;border-radius:12px;}

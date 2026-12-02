@@ -2761,11 +2761,19 @@ window.saveStaffProfile = async function(){
 //
 // Автор береться з вузла authors/{клас}/{дата}/{предмет} — його пише
 // вчитель разом із самим завданням.
+// Плитка, що відкрила розгортку, світиться «натиснутою», поки розгортка відкрита.
+// Тиснули «відсутніх за тиждень» — і незрозуміло було, що саме зараз показано.
+function markTiles(fn, on){
+  document.querySelectorAll(`.st-tile[onclick^="${fn}("]`).forEach(t => {
+    t.classList.toggle('is-on', on); t.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
 window.toggleHomeworkBreakdown = async function(){
   const box = document.getElementById('d-hw-breakdown');
   if(!box) return;
   const opening = box.style.display === 'none' || !box.style.display;
   box.style.display = opening ? 'block' : 'none';
+  markTiles('toggleHomeworkBreakdown', opening);
   if(!opening) return;
 
   const date = schoolDate();
@@ -2828,6 +2836,7 @@ window.toggleCommentsBreakdown = async function(){
   if(!box) return;
   const opening = box.style.display === 'none' || !box.style.display;
   box.style.display = opening ? 'block' : 'none';
+  markTiles('toggleCommentsBreakdown', opening);
   if(!opening) return;
 
   const date = schoolDate();
@@ -2875,6 +2884,7 @@ window.toggleWeekBreakdown = async function(){
   if(!box) return;
   const opening = box.style.display === 'none' || !box.style.display;
   box.style.display = opening ? 'block' : 'none';
+  markTiles('toggleWeekBreakdown', opening);
   if(!opening) return;
 
   const date = schoolDate();

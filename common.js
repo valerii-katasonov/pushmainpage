@@ -2627,6 +2627,7 @@ onDatePick('school', () => {
   if(r === 'director'){
     // Розгорнуті зведення були за попередній день — згортаємо
     ['d-hw-breakdown','d-com-breakdown','d-week-breakdown'].forEach(id => { const b = document.getElementById(id); if(b) b.style.display = 'none'; });
+    document.querySelectorAll('.st-tile.is-on').forEach(t => { t.classList.remove('is-on'); t.setAttribute('aria-pressed', 'false'); });
     const dc = document.getElementById('d-detail-hw-class'); if(dc) dc.value = '';
     loadDirectorDashboard();
   }else if(r === 'administrator') loadAdminDashboard();
