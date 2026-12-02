@@ -918,8 +918,8 @@ window.sendInboxMessage = async function(){
   if(!currentChatId) return;
   const input = document.getElementById('msg-text-input');
   const text = input.value.trim();
-  if(chatPhoto && chatPhoto.busy) return showToast('Фото ще завантажується — зачекайте секунду');
-  const img = chatPhoto && chatPhoto.url || '';
+  if(pendingPhoto && pendingPhoto.busy) return showToast('Фото ще завантажується — зачекайте секунду');
+  const img = pendingPhoto && pendingPhoto.url || '';
   if(!text && !img) return;
   // Недоречні для шкільного чату емодзі з клавіатури телефона: прибираємо
   // з поля й просимо перевірити текст, а не надсилаємо «мовчки обрізаним».
@@ -978,19 +978,19 @@ window.sendInboxMessage = async function(){
 // посилання. Правила бази приймають у img лише адресу res.cloudinary.com —
 // підсунути туди чуже посилання не можна. Підпис — звичайний текст у полі.
 // Можна й вставити картинку з буфера (Ctrl+V) на компʼютері.
-let chatPhoto = null;            // {url, busy, preview, name}
+let pendingPhoto = null;            // {url, busy, preview, name}
 export const chatImgUrl = u => /^https:\/\/res\.cloudinary\.com\/[^\s"'<>]+$/.test(String(u || '')) && String(u).length <= 400 ? String(u) : '';
 function paintChatPhoto(){
   const box = document.getElementById('chat-attach'); if(!box) return;
-  if(!chatPhoto){ box.hidden = true; box.innerHTML = ''; return; }
+  if(!pendingPhoto){ box.hidden = true; box.innerHTML = ''; return; }
   box.hidden = false;
-  box.innerHTML = `<img src="${escHtml(chatPhoto.preview || '')}" alt="">
-    <span>${chatPhoto.busy ? '⏳ Завантажую фото…' : chatPhoto.err ? '⚠️ ' + escHtml(chatPhoto.err) : '📷 Фото готове — додайте підпис або надішліть'}</span>
+  box.innerHTML = `<img src="${escHtml(pendingPhoto.preview || '')}" alt="">
+    <span>${pendingPhoto.busy ? '⏳ Завантажую фото…' : pendingPhoto.err ? '⚠️ ' + escHtml(pendingPhoto.err) : '📷 Фото готове — додайте підпис або надішліть'}</span>
     <button type="button" class="chat-attach-x" onclick="clearChatPhoto()" aria-label="Прибрати фото">✕</button>`;
 }
 function clearChatPhoto(){
-  if(chatPhoto && chatPhoto.preview) try{ URL.revokeObjectURL(chatPhoto.preview); }catch(e){}
-  chatPhoto = null; paintChatPhoto();
+  if(pendingPhoto && pendingPhoto.preview) try{ URL.revokeObjectURL(pendingPhoto.preview); }catch(e){}
+  pendingPhoto = null; paintChatPhoto();
   const inp = document.getElementById('chat-photo-input'); if(inp) inp.value = '';
 }
 window.clearChatPhoto = clearChatPhoto;
@@ -999,15 +999,15 @@ async function attachChatPhoto(file){
   if(!/^image\//.test(file.type || '')) return showToast('Можна надіслати лише фото чи картинку');
   if(file.size > 25 * 1024 * 1024) return showToast('Файл завеликий (більше 25 МБ)');
   clearChatPhoto();
-  const mine = chatPhoto = { busy: true, preview: URL.createObjectURL(file), name: file.name };
+  const mine = pendingPhoto = { busy: true, preview: URL.createObjectURL(file), name: file.name };
   paintChatPhoto();
   try{
     const url = await uploadToCloudinary(file);
-    if(chatPhoto !== mine) return;              // поки вантажилось, фото прибрали
+    if(pendingPhoto !== mine) return;              // поки вантажилось, фото прибрали
     if(!chatImgUrl(url)) throw new Error('сервер повернув незвичну адресу');
     mine.url = url; mine.busy = false;
   }catch(e){
-    if(chatPhoto !== mine) return;
+    if(pendingPhoto !== mine) return;
     mine.busy = false; mine.err = e.message || 'не вдалося завантажити';
   }
   paintChatPhoto();
