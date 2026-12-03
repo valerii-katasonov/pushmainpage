@@ -151,6 +151,16 @@ export function classify(op, ctx){
   if(byName.length > 1) return { ...base, ...extra, status: 'manual', parts: byName.map(s => ({ cls: s.cls, sid: s.sid, amount: 0 })) };
   return { ...base, ...extra, status: 'none' };
 }
+// Схожий запис, УЖЕ внесений на рахунок дитини (зазвичай вручну, до появи
+// цього модуля): та сама сума, дата — від дня оплати до 7 днів після
+// (кухня вносила, коли побачила платіж). Записи цього ж модуля мають
+// «🏦 <операція>» у примітці й ловляться точно — через meal_bank_ops.
+const addDays = (d, n) => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10); };
+export function findSimilar(entries, date, amount){
+  const lo = addDays(date, -1), hi = addDays(date, 7);
+  return Object.values(entries || {}).find(e => e && Math.abs(money(e.amount) - money(amount)) < 0.005
+    && String(e.date || '') >= lo && String(e.date || '') <= hi && !/^🏦/.test(String(e.note || ''))) || null;
+}
 // Рядок готовий до запису: діти обрані, суми додатні й дають рівно суму платежу
 export function rowProblem(r){
   if(!r.parts.length) return 'оберіть дитину';
@@ -225,7 +235,7 @@ window.openBankImport = async function(){
   ov.innerHTML = '<div class="modal-content bi" role="dialog" aria-modal="true" aria-label="Оплата з банківської виписки"><p class="empty-msg is-loading">Завантаження...</p></div>';
   document.body.appendChild(ov);
   const box = ov.querySelector('.bi');
-  st = { ov, box, students: {}, codes: {}, index: {}, done: {}, starts: {}, rows: [], stmt: null, filter: '', file: '' };
+  st = { ov, box, students: {}, codes: {}, index: {}, done: {}, starts: {}, acct: {}, rows: [], stmt: null, filter: '', file: '' };
   ov.addEventListener('click', onClick);
   ov.addEventListener('change', onChange);
   ov.addEventListener('keydown', e => { if(e.key === 'Escape') closeAll(); });
@@ -286,9 +296,9 @@ function paintInner(){
   const s = st.stmt, inc = s.ops.filter(o => o.amount > 0), sumIn = money(inc.reduce((a, o) => a + o.amount, 0));
   const ok = s.turnIn == null || Math.abs(sumIn - s.turnIn) < 0.01;
   const foreign = s.account && st.mealIbans && st.mealIbans.length && !st.mealIbans.includes(s.account.slice(-26));
-  const cnt = k => st.rows.filter(r => r.status === k).length;
+  const cnt = k => k === 'similar' ? st.rows.filter(r => r.similar && r.similar.length).length : st.rows.filter(r => r.status === k).length;
   const chip = (k, label) => `<button type="button" class="bi-chip${st.filter === k ? ' on' : ''}" data-bi="f:${k}">${label} <b>${k ? cnt(k) : st.rows.length}</b></button>`;
-  const rows = st.rows.filter(r => !st.filter || r.status === st.filter);
+  const rows = st.rows.filter(r => !st.filter || (st.filter === 'similar' ? r.similar && r.similar.length : r.status === st.filter));
   const sel = st.rows.filter(r => r.include && r.status !== 'dup');
   const bad = sel.filter(r => rowProblem(r));
   const total = money(sel.reduce((a, r) => a + r.op.amount, 0));
@@ -297,7 +307,7 @@ function paintInner(){
       <span>Виписка <b>${escHtml(fmtDate(s.from))} – ${escHtml(fmtDate(s.to))}</b>${s.account ? ` · рахунок …${escHtml(s.account.slice(-4))}` : ''} · «${escHtml(st.file)}»</span>
       <span>Надходжень: <b>${inc.length}</b> на <b>${zl(sumIn)}</b> ${ok ? '✅ збігається з банком' : `⚠️ у банку ${zl(s.turnIn)} — частину не прочитано, перевірте`}. Видатків пропущено: ${s.ops.length - inc.length}.</span>
       ${foreign ? '<span class="bi-bad">⚠️ Це виписка не з рахунку харчування, вказаного в «Реквізитах для оплати». Перевірте, чи той файл.</span>' : ''}</div>
-    <div class="bi-chips">${chip('', 'Усі')}${['code', 'name', 'manual', 'none', 'other', 'dup'].map(k => chip(k, STATUS[k].icon + ' ' + STATUS[k].label)).join('')}</div>
+    <div class="bi-chips">${chip('', 'Усі')}${['code', 'name', 'manual', 'none', 'other', 'dup'].map(k => chip(k, STATUS[k].icon + ' ' + STATUS[k].label)).join('')}${cnt('similar') ? chip('similar', '⚠️ Схоже на вже внесене') : ''}</div>
     <div class="bi-list">${rows.map(rowHtml).join('') || '<p class="empty-msg">Тут нічого.</p>'}</div>
     <div class="bi-foot"><span>До зарахування: <b>${sel.length}</b> на <b>${zl(total)}</b>${bad.length ? ` · <span class="bi-bad">з помилками: ${bad.length}</span>` : ''}</span>
       <button type="button" class="ui-btn ui-btn-1" data-bi="save"${!sel.length || bad.length || st.saving ? ' disabled' : ''}>${st.saving ? '⏳ Зараховую…' : `Зарахувати ${sel.length} ${plat(sel.length)}`}</button></div>`;
@@ -321,6 +331,7 @@ function rowHtml(r){
       <div class="bi-desc" data-no-i18n>${escHtml(o.title || '—')}</div>
       <div class="bi-from" data-no-i18n>${escHtml(o.sender || '')}${r.unknown && r.unknown.length ? ` · <span class="bi-bad">невідомий код ${escHtml(r.unknown.join(', '))}</span>` : ''}</div>
       ${parts}${prob ? `<div class="bi-bad">⚠️ ${escHtml(prob)}</div>` : ''}
+      ${r.similar && r.similar.length ? `<div class="bi-sim">⚠️ Схоже, ця оплата вже є: ${r.similar.map(x => `<b data-no-i18n>${escHtml(x.name)}</b> — ${escHtml(fmtDate(x.date))}, ${escHtml(zl(x.amount))}${x.note ? ` <small data-no-i18n>«${escHtml(x.note.slice(0, 60))}»</small>` : ''}`).join('; ')}. ${r.include ? 'Ви все одно її зараховуєте.' : 'Не зараховуємо — поставте галочку, якщо це інша оплата.'}</div>` : ''}
     </div></div>`;
 }
 // Хто вже має рахунок харчування (дата «рахувати від») — для позначки «нова дитина в обліку»
@@ -331,7 +342,17 @@ async function loadStarts(keys){
     const e = await get(child(ref(db), `meal_accounts/${cls}/${sid}`)).then(s => s.exists() ? s.val() : {}).catch(() => ({}));
     const starts = Object.values(e || {}).filter(x => x && Number(x.amount) > 0).map(x => String(x.startDate || x.date || '')).filter(Boolean).sort();
     st.starts[k] = starts[0] || '';
+    st.acct[k] = e || {};
   }));
+}
+// Позначаємо рядки, схожі на вже внесену оплату; автоматично вибрані — знімаємо
+function markSimilar(rows, auto){
+  for(const r of rows){
+    if(r.status === 'dup') continue;
+    const hits = r.parts.filter(p => p.cls).map(p => ({ p, e: findSimilar(st.acct[p.cls + '|' + p.sid], r.op.date, p.amount || r.op.amount) })).filter(h => h.e);
+    r.similar = hits.map(h => ({ name: nameOf(h.p.cls, h.p.sid), date: h.e.date, amount: money(h.e.amount), note: String(h.e.note || '') }));
+    if(auto && r.similar.length) r.include = false;
+  }
 }
 const partKeys = () => st.rows.flatMap(r => r.parts.filter(p => p.cls).map(p => p.cls + '|' + p.sid));
 async function onChange(e){
@@ -340,6 +361,7 @@ async function onChange(e){
   const r = st && st.rows[Number(a[1])]; if(!r) return;
   if(a[0] === 'inc') r.include = t.checked;
   if(a[0] === 'pst'){ const [cls, sid] = String(t.value).split('|'); Object.assign(r.parts[Number(a[2])], { cls: cls || '', sid: sid || '' }); if(t.value){ r.include = true; await loadStarts([t.value]); } }
+  if(a[0] === 'pst' || a[0] === 'pam') markSimilar([r], false);
   if(a[0] === 'pam') r.parts[Number(a[2])].amount = plMoney(t.value) || 0;
   if(a[0] === 'pstart' && /^\d{4}-\d{2}-\d{2}$/.test(t.value)) r.parts[Number(a[2])].startDate = t.value;
   paint();
@@ -355,6 +377,8 @@ async function readFile(file){
     st.rows = stmt.ops.filter(o => o.amount > 0).map(o => classify(o, ctx));
     st.stmt = stmt; st.busy = '';
     await loadStarts(partKeys());
+    if(st !== S) return;
+    markSimilar(S.rows, true);
   }catch(e){ if(st === S){ S.busy = ''; showToast('Не вдалося прочитати: ' + (e.message || e)); } }
   if(st === S) paint();
 }
@@ -405,8 +429,10 @@ async function save(){
   const fresh = [...kids].filter(k => !st.starts[k]).length;
   const total = money(sel.reduce((a, r) => a + r.op.amount, 0));
   const byName = sel.filter(r => r.status === 'name').length;
+  const twice = sel.filter(r => r.similar && r.similar.length).length;
   if(!confirm(`Зарахувати ${sel.length} ${plat(sel.length)} на ${zl(total)} для ${kids.size} дітей?`
     + (byName ? `\n\n🤔 ${byName} — знайдено за імʼям: ви їх перевірили?` : '')
+    + (twice ? `\n⚠️ ${twice} — схожа оплата вже є на рахунку дитини. Точно не двічі?` : '')
     + (fresh ? `\n🆕 ${fresh} дітей уперше в обліку — їхній баланс почнеться з указаної дати.` : '')
     + '\n\nПісля запису змінити не можна — помилку виправляють новим рядком у «Баланс харчування».')) return;
   st.saving = true; paint();
