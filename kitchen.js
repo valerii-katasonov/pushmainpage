@@ -943,6 +943,9 @@ export async function loadWeekCounts(){
   const box = document.getElementById('k-counts');
   if(!box) return;
   const dates = weekDates(currentMonday());
+  // Обраний для аркуша день не скидається, коли підрахунок оновлюється сам
+  const keepDay = box.querySelector('.kd-day')?.value || '';
+  window.__kitchenWeek = null;   // старі числа не мають потрапити на аркуш
   box.innerHTML = '<p class="empty-msg">Обчислення...</p>';
   try{
     // Відвідуваність беремо лише за цей тиждень, а не за весь рік
@@ -1040,6 +1043,7 @@ export async function loadWeekCounts(){
     const today = perDay.find(d=>d.date===localDateString) || perDay[0];
     // Для аркуша «Кухня на день»: підрахунок і меню кожного дня тижня
     window.__kitchenWeek = { perDay, menus: menuSnaps.map(s=>s.exists()?s.val():{}) };
+    const sheetDay = perDay.some(d=>d.date===keepDay && !d.closed) ? keepDay : today.date;
 
     let cutoffWarningHtml = '';
     const now = new Date();
@@ -1084,7 +1088,7 @@ export async function loadWeekCounts(){
              <div class="k-total-snack">${today.brk} сніданків${today.hasBrkChoice?` (А ${today.bpa} / Б ${today.bpb})`:''}${!today.hasBrkMenu&&today.brk?' (меню ще немає)':''} · ${today.snack} підвечірків</div>`}
       </div>
       <div class="k-ord-actions kd-actions">
-        <select class="kd-day" aria-label="День для аркуша">${perDay.map((d,i)=>`<option value="${escHtml(d.date)}"${d.date===today.date?' selected':''}${d.closed?' disabled':''}>${DOW_SHORT[i]} ${escHtml(human(d.date).slice(0,5))}${d.closed?' — '+escHtml(d.closed):''}</option>`).join('')}</select>
+        <select class="kd-day" aria-label="День для аркуша">${perDay.map((d,i)=>`<option value="${escHtml(d.date)}"${d.date===sheetDay?' selected':''}${d.closed?' disabled':''}>${DOW_SHORT[i]} ${escHtml(human(d.date).slice(0,5))}${d.closed?' — '+escHtml(d.closed):''}</option>`).join('')}</select>
         <button type="button" onclick="printKitchenDay()" class="k-ord-print">🖨️ Аркуш на день</button>
         <button type="button" onclick="printKitchenDay('pdf')" class="k-ord-pdf">📕 PDF</button>
       </div>
@@ -1148,7 +1152,8 @@ export function kitchenDaySheetHtml(d, menu, opts = {}){
   if(t(m.first)) add('🍲 Перша страва', m.first, d.lunch);
   const ch = choicePair(m);
   if(ch){ add('🍽️ Основна страва', ch.a, d.pa, 'А'); add('🍽️ Основна страва', ch.b, d.pb, 'Б'); }
-  else if(t(m.side) || t(m.second)) add('🍽️ Основна страва', m.side || m.second, d.lunch);
+  // Старі меню мали і «другу страву», і гарнір окремо — показуємо обидва
+  else if(t(m.side) || t(m.second)) add('🍽️ Основна страва', [t(m.second), t(m.side)].filter(Boolean).join(' + '), d.lunch);
   if(t(m.drink)) add('🥤 Напій', m.drink, d.lunch);
   if(d.snack || t(m.snack)) add('🥪 Підвечірок', m.snack, d.snack);
   const noMenu = !menuHasFood(m);
@@ -1200,20 +1205,35 @@ export function kitchenDaySheetHtml(d, menu, opts = {}){
   </div>`;
 }
 
-window.printKitchenDay = function(mode){
-  const w = window.__kitchenWeek, holder = document.getElementById('print-area');
-  if(!w || !holder) return;
-  const sel = document.querySelector('#k-counts .kd-day');
-  const i = Math.max(0, w.perDay.findIndex(d => d.date === (sel && sel.value)));
+let kdBusy = false;
+window.printKitchenDay = async function(mode){
+  const holder = document.getElementById('print-area');
+  if(!holder || kdBusy) return;
+  const want = document.querySelector('#k-counts .kd-day')?.value || '';
+  // СВІЖІ ЧИСЛА. Сторінка могла бути відкрита з ранку, а батьки до 09:00
+  // ще міняють вибір. Аркуш каже «надруковано о …» — отже й числа мають
+  // бути на цю хвилину, а не на момент відкриття вкладки.
+  kdBusy = true;
+  try{ await loadWeekCounts(); } finally { kdBusy = false; }
+  const w = window.__kitchenWeek;
+  if(!w) return showToast('Не вдалося оновити підрахунок — аркуш не сформовано');
+  const i = w.perDay.findIndex(d => d.date === want);
   const d = w.perDay[i];
-  if(!d || d.closed) return showToast(d ? `${human(d.date)}: ${d.closed} — школа не годує` : 'Немає даних');
+  if(!d) return showToast('Цей день уже не в обраному тижні — оберіть день ще раз');
+  if(d.closed) return showToast(`${human(d.date)}: ${d.closed} — школа не годує`);
   holder.innerHTML = kitchenDaySheetHtml(d, w.menus[i]);
   const prevTitle = document.title;
   document.title = `Кухня на день ${human(d.date)}`;   // стане іменем PDF-файлу
+  // Книжкова орієнтація. Іменовані сторінки (@page kdp) розуміють не всі
+  // браузери — Safari друкував би альбомно, як список замовлень. Тимчасове
+  // правило @page на час друку працює всюди.
+  const pageCss = document.createElement('style');
+  pageCss.textContent = '@media print{@page{size:A4 portrait;margin:12mm;}}';
   const go = () => {
+    document.head.appendChild(pageCss);
     document.body.classList.add('printing');
     window.print();
-    setTimeout(() => { document.body.classList.remove('printing'); holder.innerHTML = ''; document.title = prevTitle; }, 600);
+    setTimeout(() => { document.body.classList.remove('printing'); pageCss.remove(); holder.innerHTML = ''; document.title = prevTitle; }, 600);
   };
   if(mode === 'pdf'){ showToast('У вікні друку оберіть «Зберегти як PDF»'); setTimeout(go, 400); }
   else go();
