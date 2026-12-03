@@ -320,13 +320,19 @@ const picks = {};
 const pickOf = (a, today) => picks[a.id] || (picks[a.id] = { amt: 0, week: defaultWeekOffset(today) });
 
 // Одна картка рахунку
-export function accountHtml(a, student, today = localDateString){
+// 🏦 Код дитини для оплати харчування (pay_codes/{клас}/{учень}, «PS4821»).
+// Стоїть ПЕРШИМ у призначенні рахунку харчування й у QR: за ним кухня,
+// завантаживши банківську виписку, сама зарахує оплату дитині (bank-import.js).
+let payCode = '';
+export const withCode = (code, title) => code ? `${code} ${String(title || '').trim()}`.trim() : String(title || '');
+export function accountHtml(a, student, today = localDateString, code = payCode){
   const hasAcc = !!(a.iban && ibanValid(a.iban));
   const lat = latinName(student);
   const pk = pickOf(a, today);
   const withWeek = String(a.title || '').includes(T_WEEK);
   const week = withWeek ? weekRange(today, pk.week) : '';
-  const title = fillTitle(a.title, lat, week);
+  const meal = a.kind === 'meals' && /^PS\d{4}$/.test(String(code || ''));
+  const title = meal ? withCode(code, fillTitle(a.title, lat, week)).slice(0, 140) : fillTitle(a.title, lat, week);
   const am = a.amounts[pk.amt] || a.amounts[0] || null;
   const amount = am ? am.sum : 0;
   const acc = hasAcc ? ibanPretty(a.iban) : '';
@@ -335,7 +341,8 @@ export function accountHtml(a, student, today = localDateString){
   let qr = '';
   if(a.qr !== false && hasAcc){
     const code = zbpString({ nip: a.nip, iban: a.iban, amount: amount && zbpAmount(amount) ? amount : 0,
-      name: a.name || who.slice(0, ZBP_MAX_NAME), title: fillTitle(a.title, lat, week, ZBP_MAX_TITLE) });
+      name: a.name || who.slice(0, ZBP_MAX_NAME),
+      title: meal ? withCode(code, fillTitle(a.title, lat, week, ZBP_MAX_TITLE - code.length - 1)) : fillTitle(a.title, lat, week, ZBP_MAX_TITLE) });
     const svg = code ? qrSvg(code, 200) : null;
     qr = svg ? `<div class="pay-qr">${svg}<span>Наведіть камеру в застосунку банку${amount ? ` · ${escHtml(amount.toFixed(2))} zł` : ''}</span></div>` : '';
   }
@@ -359,7 +366,9 @@ export function accountHtml(a, student, today = localDateString){
     ${row('REGON', a.regon || '')}
     ${row('Банк', a.bank || '')}
     ${row('Рахунок', acc, ibanDigits(a.iban))}
+    ${meal ? row('Код дитини', code) : ''}
     ${hasAcc && title ? row('Призначення', title) : ''}
+    ${meal && hasAcc ? `<p class="pay-note pay-code-note">🏦 Код <b>${escHtml(code)}</b> — на початку призначення: за ним оплата сама зарахується на баланс харчування дитини. Не прибирайте його.</p>` : ''}
     ${amount ? row('Сума', amount.toFixed(2) + ' zł', amount.toFixed(2)) : ''}
     ${qr}
     ${hasAcc && String(a.title || '').includes(T_CHILD) && lat && lat !== String(student || '').trim() ? `<p class="pay-note">ℹ️ ${escHtml(LATIN_NOTE)}</p>` : ''}
@@ -388,6 +397,11 @@ export async function renderPaymentBlock(){
     return;
   }
   const student = currentUserData?.studentName || '';
+  // Код дитини для оплати харчування (якщо кухня вже видала коди)
+  payCode = '';
+  const sid = currentUserData?.studentId || '';
+  if(cls && sid && mine.some(a => a.kind === 'meals'))
+    payCode = await get(child(ref(db), `pay_codes/${cls}/${sid}`)).then(s => s.exists() && /^PS\d{4}$/.test(String(s.val())) ? String(s.val()) : '').catch(() => '');
   put(`${dev}${mine.map(a => accountHtml(a, student)).join('')}
     <p class="pay-note">Натисніть «Копіювати» біля потрібного рядка й вставте в застосунку банку — або наведіть камеру на QR-код.</p>`);
 }

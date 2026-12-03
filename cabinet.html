@@ -4744,6 +4744,48 @@ body.wn-open{overflow:hidden;}
 .sn{max-width:620px;width:100%;text-align:left;}
 /* ═══ 🔐 Входи співробітників (security-log.js) ═══ */
 .sl-open{margin-top:8px;}
+/* ═══ 🏦 Оплата з банківської виписки (bank-import.js) ═══ */
+.bi{max-width:900px;width:100%;text-align:left;}
+.bi-h{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.bi-h h3{margin:0;}
+.bi-x{width:auto;margin:0;padding:6px 10px;}
+.bi-codes{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);font-size:.85rem;}
+.bi-codes .ui-btn{width:auto;margin:0;padding:6px 12px;font-size:.8rem;}
+.bi-codes small{flex-basis:100%;color:var(--ink-3);}
+.bi-file{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:.9rem;margin:6px 0;}
+.bi-note{font-size:.8rem;color:var(--ink-3);margin:6px 0;}
+.bi-sum{display:flex;flex-direction:column;gap:3px;margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--ok-soft);border:1px solid var(--ok);font-size:.84rem;}
+.bi-sum.warn{background:var(--warn-soft);border-color:var(--warn);}
+.bi-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px;}
+.bi-chip{width:auto;margin:0;padding:5px 10px;font-size:.78rem;font-weight:700;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer;}
+.bi-chip.on{background:var(--brand-soft);border-color:var(--brand-deep);color:var(--brand-ink);}
+.bi-list{max-height:55vh;overflow-y:auto;border-top:1px solid var(--line-soft);}
+.bi-row{display:flex;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line-soft);opacity:.72;}
+.bi-row.on{opacity:1;}
+.bi-row.s-dup,.bi-row.s-other{opacity:.5;}
+.bi-inc{flex:none;padding-top:2px;}
+.bi-inc input{width:20px;height:20px;margin:0;}
+.bi-main{flex:1;min-width:0;}
+.bi-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:.85rem;}
+.bi-top b{font-size:1rem;}
+.bi-st{font-size:.75rem;font-weight:700;color:var(--ink-2);}
+.bi-code{font-size:.75rem;font-weight:800;color:var(--brand-ink);background:var(--brand-soft);padding:1px 7px;border-radius:6px;}
+.bi-desc{font-size:.84rem;color:var(--ink);overflow-wrap:anywhere;margin-top:2px;}
+.bi-from{font-size:.75rem;color:var(--ink-3);overflow-wrap:anywhere;}
+.bi-parts{display:flex;flex-direction:column;gap:6px;margin-top:7px;}
+.bi-part{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.bi-part select{flex:1 1 220px;min-width:0;margin:0;}
+.bi-part input[type=text]{width:90px;margin:0;}
+.bi-new{flex-basis:100%;font-size:.75rem;color:var(--warn);}
+.bi-new input{width:auto;margin:0 0 0 4px;padding:2px 6px;}
+.bi-kid{flex:1 1 220px;font-size:.88rem;}
+.bi-chg{width:auto;margin:0 0 0 6px;padding:2px 8px;font-size:.75rem;background:none;border:1px solid var(--line);border-radius:7px;color:var(--brand-ink);cursor:pointer;}
+.bi-del,.bi-add{width:auto;margin:0;padding:4px 10px;font-size:.78rem;background:var(--surface-2);color:var(--ink-2);border:1px solid var(--line);border-radius:8px;cursor:pointer;}
+.bi-add{align-self:flex-start;}
+.bi-bad{color:var(--danger);font-size:.78rem;font-weight:700;}
+.bi-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:.88rem;}
+.bi-foot .ui-btn{width:auto;margin:0;}
+.pay-code-note{background:var(--brand-soft);border-radius:8px;padding:7px 10px;}
 /* ↗️ Зовнішні посилання (common.js → linkifyExternal / extLinkPrompt) */
 .ext-link{color:inherit;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word;}
 .xl{max-width:440px;width:100%;text-align:left;}
@@ -5470,6 +5512,14 @@ body.pt-open{overflow:hidden;}
       <h4 style="margin:18px 0 8px 0;color:var(--ink);font-size:.9rem;">Замовлення на день</h4>
       <input type="date" id="k-ta-date" onchange="loadTakeawayOrders()">
       <div id="k-ta-orders" style="margin-top:10px;"><p class="empty-msg">Оберіть дату.</p></div>
+    </section>
+
+    <section class="screen-section k-money">
+      <h3>🏦 Оплата з банківської виписки</h3>
+      <div class="data-card" style="border-left-color:var(--brand-deep);margin-top:0;">
+        <p style="font-size:.8rem;color:var(--ink-2);margin:0 0 8px;">Завантажте PDF-виписку з банку — портал сам знайде, за кого кожен платіж (за кодом PS… у призначенні або за імʼям дитини), покаже список для перевірки й після підтвердження зарахує на баланс харчування. Тут же — коди для оплати.</p>
+        <button type="button" class="ui-btn ui-btn-1" onclick="openBankImport()" style="width:auto;margin:0;">🏦 Завантажити виписку</button>
+      </div>
     </section>
 
     <section class="screen-section k-money">
@@ -8141,6 +8191,7 @@ function openAppReach(){
 <script type="module" src="att-stats.js"></script>
 <script type="module" src="awards.js"></script>
 <script type="module" src="security-log.js"></script>
+<script type="module" src="bank-import.js"></script>
 <script type="module" src="breaks.js"></script>
 <script type="module" src="subjects.js"></script>
 <script type="module" src="alternating.js"></script>
