@@ -168,8 +168,8 @@ function timeAgo(ts){
 
 // ── ЧИТАННЯ СТРІЧКИ ──
 // Ключі push хронологічні, тож limitToLast без сортування віддає найновіші.
-export async function loadNews(){
-  const snap = await get(query(ref(db,'announcements'), orderByKey(), limitToLast(FEED_LIMIT)));
+export async function loadNews(limit = FEED_LIMIT){
+  const snap = await get(query(ref(db,'announcements'), orderByKey(), limitToLast(limit)));
   if(!snap.exists()) return [];
   const v = snap.val();
   const now = Date.now();
@@ -199,11 +199,14 @@ export async function renderNewsFeed(containerId){
   if(!box) return;
   box.innerHTML = '<p class="empty-msg is-loading">Завантаження...</p>';
   try{
-    const all = await loadNews();
+    const admin = containerId === 'd-news-feed';
+    const all = await loadNews(admin ? ADMIN_LIMIT : FEED_LIMIT);
     const role = currentUserData?.role;
     const cls  = currentUserData?.class || getActiveClass?.();
     const list = all.filter(a => visibleTo(a, role, cls));
     const seen = lastSeen();
+    // Директор: компактна стрічка з фільтрами, групами за часом і сторінками
+    if(admin){ renderAdminFeed(box, list, seen); markSeen(); return; }
 
     if(!list.length){
       box.innerHTML = '<p class="empty-msg">Оголошень поки немає.</p>';
@@ -257,6 +260,146 @@ export async function renderNewsFeed(containerId){
   }
 }
 window.renderNewsFeed = renderNewsFeed;
+
+// ══════════════════════════════════════════════════════════════════
+//  СТРІЧКА ДИРЕКТОРА — НЕ «ПРОСТИРАДЛО»
+// ══════════════════════════════════════════════════════════════════
+// Директор бачить усе: шкільні оголошення й оголошення кожного класу. У
+// звичайній стрічці кожне — повна картка з текстом, реакціями й трьома
+// кнопками, і за місяць це сотні рядків прокрутки. Тут:
+//   • зверху пошук, «кому» і фільтри з лічильниками (активні, важливі,
+//     мої, завершені);
+//   • групи за часом: сьогодні / вчора / цього тижня / цього місяця / раніше;
+//   • картка згорнута в 2–3 рядки: кому, заголовок, початок тексту, автор,
+//     перегляди. Натиснули — розгорнулась: повний текст і кнопки;
+//   • по 10 карток, далі «Показати ще».
+const ADMIN_LIMIT = 150, ADMIN_PAGE = 10, DAY_MS = 864e5;
+export const NEWS_BUCKETS = [
+  ['today', 'Сьогодні'], ['yesterday', 'Вчора'], ['week', 'Цього тижня'], ['month', 'Цього місяця'], ['older', 'Раніше']
+];
+export function newsBucket(ts, now){
+  const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  const t0 = d0.getTime();
+  if(ts >= t0) return 'today';
+  if(ts >= t0 - DAY_MS) return 'yesterday';
+  if(ts >= t0 - 6 * DAY_MS) return 'week';
+  if(ts >= t0 - 30 * DAY_MS) return 'month';
+  return 'older';
+}
+const isEnded = (a, now) => !!(a.expTs && now > a.expTs);
+// Фільтр стрічки директора (чиста функція — tests-news-admin.mjs)
+export function adminNewsFilter(list, o, now, uid){
+  const q = String(o.q || '').trim().toLowerCase();
+  return list.filter(a => {
+    if(o.f === 'active' && isEnded(a, now)) return false;
+    if(o.f === 'ended' && !isEnded(a, now)) return false;
+    if(o.f === 'imp' && !a.important) return false;
+    if(o.f === 'mine' && a.author !== uid) return false;
+    if(o.to === 'school' && a.scope !== 'school') return false;
+    if(o.to && o.to !== 'school' && !annClasses(a).includes(o.to)) return false;
+    if(q && !`${a.title || ''} ${a.text || ''} ${a.authorName || ''} ${scopeLabel(a)}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+let adm = { f: 'all', to: '', q: '', shown: ADMIN_PAGE, list: [], seen: 0 };
+const ADM_CHIPS = [['all', 'Усі'], ['active', 'Активні'], ['imp', '❗ Важливі'], ['mine', 'Мої'], ['ended', 'Завершені']];
+
+function renderAdminFeed(box, list, seen){
+  adm.list = list; adm.seen = seen; adm.shown = Math.max(adm.shown, ADMIN_PAGE);
+  if(!box.querySelector('.nwa-list')){
+    box.innerHTML = `<div class="nwa-bar">
+        <input type="search" class="nwa-q" placeholder="🔎 Пошук: слово, клас, автор" aria-label="Пошук в оголошеннях" value="${escHtml(adm.q)}">
+        <select class="nwa-to" aria-label="Кому адресовано"><option value="">Кому: усім</option><option value="school">Вся школа</option>${ALL_CLASSES.map(c => `<option value="${c}">${clsNum(c)} клас</option>`).join('')}</select>
+      </div>
+      <div class="nwa-chips" role="group" aria-label="Фільтр оголошень"></div>
+      <div class="nwa-list"></div>`;
+    box.querySelector('.nwa-to').value = adm.to;
+  }
+  if(!box.dataset.nwa){
+    box.dataset.nwa = '1';
+    box.addEventListener('input', e => { if(e.target.matches('.nwa-q')){ adm.q = e.target.value; adm.shown = ADMIN_PAGE; paintAdmin(box); } });
+    box.addEventListener('change', e => { if(e.target.matches('.nwa-to')){ adm.to = e.target.value; adm.shown = ADMIN_PAGE; paintAdmin(box); } });
+    box.addEventListener('click', e => {
+      const chip = e.target.closest('[data-nwa-f]');
+      if(chip){ adm.f = chip.dataset.nwaF; adm.shown = ADMIN_PAGE; paintAdmin(box); return; }
+      if(e.target.closest('.nwa-moreb')){ adm.shown += ADMIN_PAGE; paintAdmin(box); return; }
+      const top = e.target.closest('.nwa-top');
+      if(top){
+        const art = top.closest('article'), open = art.classList.toggle('open');
+        top.setAttribute('aria-expanded', String(open));
+      }
+    });
+  }
+  paintAdmin(box);
+}
+
+function paintAdmin(box){
+  const now = Date.now(), uid = auth.currentUser?.uid || '', role = currentUserData?.role;
+  const base = adminNewsFilter(adm.list, { ...adm, f: 'all' }, now, uid);
+  const cnt = f => f === 'all' ? base.length : adminNewsFilter(base, { f }, now, uid).length;
+  box.querySelector('.nwa-chips').innerHTML = ADM_CHIPS.map(([k, l]) => {
+    const n = cnt(k);
+    return (k === 'all' || n || adm.f === k) ? `<button type="button" class="nwa-chip${adm.f === k ? ' on' : ''}" data-nwa-f="${k}" aria-pressed="${adm.f === k}">${l} <span>${n}</span></button>` : '';
+  }).join('');
+  const rows = adminNewsFilter(base, { f: adm.f }, now, uid);
+  const list = box.querySelector('.nwa-list');
+  if(!rows.length){
+    list.innerHTML = `<p class="empty-msg">${adm.list.length ? 'Нічого не знайдено — змініть фільтр чи пошук.' : 'Оголошень поки немає.'}</p>`;
+    return;
+  }
+  const page = rows.slice(0, adm.shown);
+  let last = '', html = '';
+  for(const a of page){
+    const b = newsBucket(a.ts || 0, now);
+    if(b !== last){
+      const label = NEWS_BUCKETS.find(x => x[0] === b)[1];
+      const n = rows.filter(x => newsBucket(x.ts || 0, now) === b).length;
+      html += `<h4 class="nwa-group">${label}<span>${n}</span></h4>`;
+      last = b;
+    }
+    html += adminCard(a, now, uid, role);
+  }
+  const left = rows.length - page.length;
+  if(left > 0) html += `<button type="button" class="nwa-moreb">Показати ще ${Math.min(left, ADMIN_PAGE)} <small>· залишилось ${left}</small></button>`;
+  list.innerHTML = html;
+  window.hydrateNewsReactions?.(list);
+}
+
+function adminCard(a, now, uid, role){
+  const ended = isEnded(a, now), isNew = (a.ts || 0) > adm.seen;
+  const mine = a.author === uid;
+  const isClassTeacher = (role === 'teacher' && a.class && window.__isClassTeacherOf === a.class);
+  const canDel = mine || isSchoolAdmin() || isClassTeacher;
+  const remindOk = canRemind(a, role, uid);
+  const text = String(a.text || '');
+  // Без заголовка — заголовком стає перше речення, якщо воно коротке
+  // («Шановні батьки!»). Різати текст посеред слова не можна: картка
+  // почнеться з «…ого Миколая».
+  const first = a.title ? null : text.match(/^\s*([^\n]{2,90}?[.!?…])(?=\s|$)/);
+  const head = a.title || (first ? first[1] : '');
+  const rest = a.title ? text : (first ? text.slice(first[0].length) : text).trim();
+  const when = new Date(a.ts || 0).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const exp = a.expTs ? `<span class="nwa-exp${ended ? ' end' : ''}">${ended ? '⏹ завершено' : '⏰ до'} ${escHtml(human(new Date(a.expTs).toISOString().slice(0, 10)))}</span>` : '';
+  return `<article class="nw-item nwa${a.important ? ' imp' : ''}${newsColorClass(a)}${isNew ? ' new' : ''}${ended ? ' nwa-end' : ''}">
+    <button type="button" class="nwa-top" aria-expanded="false">
+      <span class="nwa-tags">${badgeHtml(a)}${a.important ? IMP_TAG : ''}${isNew ? '<span class="nw-dot" data-tip="Нове"></span>' : ''}</span>
+      <span class="nwa-title">${escHtml(head)}</span>
+      <span class="nwa-time" title="${escHtml(when)}">${escHtml(timeAgo(a.ts || 0))}</span>
+      <span class="nwa-chev" aria-hidden="true"></span>
+    </button>
+    ${rest ? `<div class="nw-text nwa-text">${escHtml(rest).replace(/\n/g, '<br>')}</div>` : ''}
+    <div class="nwa-meta">
+      <span class="nw-author">${escHtml(a.authorName || 'Школа')} · ${escHtml(when)}</span>${exp}
+      ${a.remindedAt ? `<span class="nwa-rem" title="Коли востаннє нагадали">🔔 ${escHtml(new Date(a.remindedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</span>` : ''}
+      <div class="nr-bar" data-nid="${escHtml(a.id)}"></div>
+    </div>
+    <div class="nwa-act">
+      ${remindOk && !ended ? `<button class="nw-del nw-remind" onclick="remindNews('${escJs(a.id)}')" title="Надіслати батькам сповіщення ще раз">🔔 Нагадати</button>` : ''}
+      ${canDel ? `<button class="nw-del nwa-term" onclick="setNewsExpiry('${escJs(a.id)}', ${a.expTs || 'null'})">⏰ Термін</button>` : ''}
+      ${canDel ? `<button class="nw-del" onclick="deleteNews('${escJs(a.id)}')">Видалити</button>` : ''}
+    </div>
+  </article>`;
+}
 
 // ══════════════════════════════════════════════════════════════════
 //  СВІЖІ ОГОЛОШЕННЯ НАГОРІ ВКЛАДКИ «СЬОГОДНІ»

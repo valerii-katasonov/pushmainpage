@@ -1312,6 +1312,47 @@
     .nw-title{margin:0 0 5px 0;font-size:.95rem;color:var(--ink);font-weight:700;}
     .nw-text{font-size:.87rem;line-height:1.5;color:var(--ink);}
     .nw-foot{display:flex;align-items:center;gap:10px;margin-top:9px;padding-top:8px;border-top:1px dashed var(--line-soft);}
+    /* ── Стрічка директора (news.js → renderAdminFeed) ── */
+    .nwa-bar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px;}
+    .nwa-bar .nwa-q{flex:2 1 220px;margin:0;}
+    .nwa-bar .nwa-to{flex:1 1 140px;width:auto;margin:0;}
+    .nwa-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 4px;}
+    .nwa-chip{width:auto;margin:0;min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font-size:.82rem;font-weight:700;cursor:pointer;}
+    .nwa-chip span{display:inline-block;min-width:18px;margin-left:3px;padding:0 6px;border-radius:999px;background:var(--surface-2);color:var(--ink-3);font-size:.74rem;}
+    .nwa-chip.on{background:var(--brand-ink);border-color:var(--brand-ink);color:var(--on-fill);}
+    .nwa-chip.on span{background:var(--brand-deep);color:var(--on-fill);}
+    .nwa-group{display:flex;align-items:center;gap:8px;margin:14px 0 2px;font-size:.78rem;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);}
+    .nwa-group::after{content:"";flex:1;height:1px;background:var(--line-soft);}
+    .nwa-group span{order:2;font-size:.72rem;font-weight:800;color:var(--ink-3);background:var(--surface-2);border-radius:999px;padding:0 7px;letter-spacing:0;}
+    .nw-feed .nw-item.nwa{padding:0;overflow:hidden;min-width:0;}
+    .nw-feed .nwa.new{box-shadow:none;}
+    .nwa-top{display:flex;align-items:center;gap:8px;width:100%;max-width:none;min-width:0;margin:0;padding:10px 12px 4px;background:none;border:none;text-align:left;color:var(--ink);font:inherit;cursor:pointer;min-height:0;}
+    .nwa-tags{display:flex;gap:4px;align-items:center;flex:0 0 auto;}
+    .nwa-tags .nw-tag{font-size:.66rem;padding:2px 7px;}
+    .nwa-title{flex:1 1 auto;min-width:0;font-weight:800;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .nwa-time{flex:0 0 auto;font-size:.74rem;color:var(--ink-3);}
+    .nwa-chev{flex:0 0 auto;width:9px;height:9px;border-right:2.5px solid var(--brand-deep);border-bottom:2.5px solid var(--brand-deep);transform:rotate(45deg);margin:-4px 2px 0 4px;transition:transform .15s;}
+    .nwa.open .nwa-chev{transform:rotate(-135deg);margin-top:4px;}
+    .nwa.open .nwa-title{white-space:normal;}
+    .nwa-text{padding:0 12px;font-size:.85rem;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+    .nwa.open .nwa-text{display:block;color:var(--ink);-webkit-line-clamp:unset;}
+    .nwa-meta{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;padding:4px 12px 9px;font-size:.74rem;color:var(--ink-3);}
+    .nwa-meta .nw-author{font-size:.74rem;}
+    .nwa-exp{font-weight:700;color:var(--ink-2);}
+    .nwa-exp.end{color:var(--danger);}
+    .nwa-meta .nr-bar{margin:0 0 0 auto;gap:4px;}
+    .nwa-meta .nr-chip{font-size:.74rem;padding:1px 6px;}
+    .nwa-meta .nr-who{padding:2px 8px;font-size:.74rem;}
+    .nwa:not(.open) .nr-none{display:none;}
+    .nwa-act{display:none;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:8px 12px 10px;border-top:1px dashed var(--line-soft);}
+    .nwa.open .nwa-act{display:flex;}
+    .nwa-act .nw-del{margin:0;}
+    .nwa-act .nwa-term{background:var(--brand-soft);color:var(--brand-ink);border-color:var(--brand-line);}
+    .nwa.nwa-end:not(.open){opacity:.62;}
+    .nwa-moreb{display:block;width:100%;max-width:none;margin:6px 0 0;padding:10px;border-radius:10px;border:1px dashed var(--brand-line);background:var(--brand-soft);color:var(--brand-deep);font-weight:800;cursor:pointer;}
+    .nwa-moreb small{font-weight:600;color:var(--ink-3);}
+    @media(max-width:520px){ .nwa-top{flex-wrap:wrap;row-gap:3px;} .nwa-tags{flex:1 1 auto;} .nwa-title{order:3;flex:1 0 100%;} .nwa-title:empty{display:none;}
+      .nwa-tags .nw-tag.cls,.nwa-tags .nw-tag.school{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} }
     /* ── Реакції на коментар учителя (grades-view.js) ── */
     .cr-row{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line-soft);}
     .cr-btn{width:auto;margin:0;padding:3px 7px;border-radius:999px;border:1px solid var(--line-soft);background:var(--surface);font-size:1.05rem;line-height:1.2;cursor:pointer;opacity:.6;filter:grayscale(70%);}
