@@ -1038,6 +1038,8 @@ export async function loadWeekCounts(){
     });
 
     const today = perDay.find(d=>d.date===localDateString) || perDay[0];
+    // Для аркуша «Кухня на день»: підрахунок і меню кожного дня тижня
+    window.__kitchenWeek = { perDay, menus: menuSnaps.map(s=>s.exists()?s.val():{}) };
 
     let cutoffWarningHtml = '';
     const now = new Date();
@@ -1081,6 +1083,11 @@ export async function loadWeekCounts(){
              ${today.hasChoice?`<span class="k-meal-split">А <strong>${today.pa}</strong><i>/</i> Б <strong>${today.pb}</strong></span>`:''}
              <div class="k-total-snack">${today.brk} сніданків${today.hasBrkChoice?` (А ${today.bpa} / Б ${today.bpb})`:''}${!today.hasBrkMenu&&today.brk?' (меню ще немає)':''} · ${today.snack} підвечірків</div>`}
       </div>
+      <div class="k-ord-actions kd-actions">
+        <select class="kd-day" aria-label="День для аркуша">${perDay.map((d,i)=>`<option value="${escHtml(d.date)}"${d.date===today.date?' selected':''}${d.closed?' disabled':''}>${DOW_SHORT[i]} ${escHtml(human(d.date).slice(0,5))}${d.closed?' — '+escHtml(d.closed):''}</option>`).join('')}</select>
+        <button type="button" onclick="printKitchenDay()" class="k-ord-print">🖨️ Аркуш на день</button>
+        <button type="button" onclick="printKitchenDay('pdf')" class="k-ord-pdf">📕 PDF</button>
+      </div>
       <div class="k-sub">відсутні: ${today.absent} · не харчуються: ${today.off} · відмови: ${today.skips.length}${today.extras.length ? ` · <b style="color:var(--ok);">разові обіди: ${today.extras.length}</b>` : ''}${today.unset ? ` · <b style="color:var(--warn);">батьки не відповіли: ${today.unset}</b>` : ''}</div>
       ${today.closed ? '' : lateAbsenceHtml(today.lateAbs)}
       ${renderMealOrphanList(today.orphans||[],resolutionSnap.val()||{},!resolutionSnap.readError)}
@@ -1120,6 +1127,97 @@ export async function loadWeekCounts(){
     box.innerHTML = `<p style="color:red;font-size:.8rem;">Помилка: ${escHtml(e.message)}</p>`;
   }
 }
+
+// ── Аркуш «Кухня на день» ──
+// Кухарю біля плити потрібні три речі на одному аркуші: скільки чого
+// готувати (з розбивкою на варіанти А/Б — назвами страв, а не буквами),
+// повне меню дня з алергенами й розклад порцій по класах.
+// Чиста функція — tests-kitchen-day-sheet.mjs.
+export function kitchenDaySheetHtml(d, menu, opts = {}){
+  const m = menu || {};
+  const t = v => String(v || '').trim();
+  const now = opts.now ? new Date(opts.now) : new Date();
+  const todayIso = opts.today || localDateString;
+  // Що й скільки: рядок = страва, яку треба приготувати
+  const rows = [];
+  const add = (group, name, n, v) => { if(t(name) || n) rows.push({ group, name: t(name) || '—', n: n || 0, v }); };
+  if(d.brk || t(m.breakfast)){
+    if(d.hasBrkChoice){ add('🌅 Сніданок', m.breakfast, d.bpa, 'А'); add('🌅 Сніданок', m.breakfast2, d.bpb, 'Б'); }
+    else add('🌅 Сніданок', m.breakfast, d.brk);
+  }
+  if(t(m.first)) add('🍲 Перша страва', m.first, d.lunch);
+  const ch = choicePair(m);
+  if(ch){ add('🍽️ Основна страва', ch.a, d.pa, 'А'); add('🍽️ Основна страва', ch.b, d.pb, 'Б'); }
+  else if(t(m.side) || t(m.second)) add('🍽️ Основна страва', m.side || m.second, d.lunch);
+  if(t(m.drink)) add('🥤 Напій', m.drink, d.lunch);
+  if(d.snack || t(m.snack)) add('🥪 Підвечірок', m.snack, d.snack);
+  const noMenu = !menuHasFood(m);
+
+  // Наскільки числа остаточні
+  let status = '';
+  if(d.date > todayIso) status = `<div class="kd-note kd-warn">⏳ Попередні числа: батьки можуть змінювати вибір до ${String(MEAL_CUTOFF_HOUR).padStart(2,'0')}:00 цього дня.</div>`;
+  else if(d.date === todayIso && now.getHours() < MEAL_CUTOFF_HOUR) status = `<div class="kd-note kd-warn">⏳ Ще не остаточно: сніданки фіксуються о ${String(BREAKFAST_CUTOFF_HOUR).padStart(2,'0')}:00, обіди й підвечірки — о ${String(MEAL_CUTOFF_HOUR).padStart(2,'0')}:00.</div>`;
+  else if(d.date <= todayIso) status = `<div class="kd-note kd-ok">✅ Замовлення зафіксоване.</div>`;
+
+  const cls = Object.keys(d.classes || {}).sort((a, b) => Number(a) - Number(b));
+  const sum = (k) => cls.reduce((a, c) => a + (Number(d.classes[c][k]) || 0), 0);
+  const ab = (a, b) => `<span class="kd-a">А ${a || 0}</span> <span class="kd-b">Б ${b || 0}</span>`;
+  const stamp = now.toLocaleString('uk-UA', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+
+  return `<div class="ps-sheet ko-sheet kd-sheet">
+    <div class="ko-head">
+      <div class="ko-brand"><span class="ko-logo">PUSH<small>school</small></span></div>
+      <div class="ko-mid"><div class="ko-title">Кухня на день</div><div class="ko-cls">скільки готувати · меню · по класах</div></div>
+      <div class="ko-date"><b>${escHtml(longDate(d.date))}</b><span>${escHtml(human(d.date))}</span></div>
+    </div>
+    ${status}
+
+    <div class="kd-tiles">
+      <div class="kd-tile"><span>🌅 Сніданки</span><b>${d.brk || 0}</b>${d.hasBrkChoice ? `<small>${ab(d.bpa, d.bpb)}</small>` : ''}</div>
+      <div class="kd-tile kd-main"><span>🍽️ Обіди</span><b>${d.lunch || 0}</b>${d.hasChoice ? `<small>${ab(d.pa, d.pb)}</small>` : ''}</div>
+      <div class="kd-tile"><span>🥪 Підвечірки</span><b>${d.snack || 0}</b></div>
+    </div>
+
+    <h4 class="kd-h">Що й скільки готувати</h4>
+    ${noMenu ? '<div class="kd-note kd-warn">Меню на цей день ще не опубліковане — нижче лише кількість порцій.</div>' : ''}
+    ${rows.length ? `<table class="ko-table kd-cook"><thead><tr><th class="kd-l">Страва</th><th>Варіант</th><th class="kd-l">Що саме</th><th>Порцій</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="kd-l kd-g">${escHtml(r.group)}</td><td>${r.v ? `<span class="ko-ab ko-${r.v === 'А' ? 'a' : 'b'}">${r.v}</span>` : '—'}</td><td class="kd-l kd-dish">${escHtml(r.name)}</td><td class="kd-n">${r.n}</td></tr>`).join('')}
+    </tbody></table>` : ''}
+
+    ${noMenu ? '' : `<h4 class="kd-h">Меню дня</h4>
+    <div class="kd-menu">${MENU_FIELDS.filter(f => t(m[f.k])).map(f => `<div class="${f.danger ? 'kd-allerg' : ''}"><span>${escHtml(f.label)}</span><b>${escHtml(t(m[f.k]))}</b></div>`).join('')}</div>`}
+
+    <h4 class="kd-h">По класах</h4>
+    <table class="ko-table"><thead><tr><th>Клас</th><th>Сніданки</th>${d.hasBrkChoice ? '<th>Снід. А / Б</th>' : ''}<th>Обіди</th>${d.hasChoice ? '<th>Обід А / Б</th>' : ''}<th>Підвечірки</th></tr></thead><tbody>
+      ${cls.length ? cls.map(c => { const x = d.classes[c]; return `<tr><td><b>${escHtml(String(c))} клас</b></td><td>${x.brk || ''}</td>${d.hasBrkChoice ? `<td>${x.ba || 0} / ${x.bb || 0}</td>` : ''}<td class="kd-n">${x.lunch || ''}</td>${d.hasChoice ? `<td>${x.a || 0} / ${x.b || 0}</td>` : ''}<td>${x.snack || ''}</td></tr>`; }).join('')
+        : `<tr><td colspan="${4 + (d.hasChoice ? 1 : 0) + (d.hasBrkChoice ? 1 : 0)}">Немає замовлень</td></tr>`}
+      ${cls.length ? `<tr class="kd-total"><td>Разом</td><td>${sum('brk')}</td>${d.hasBrkChoice ? `<td>${sum('ba')} / ${sum('bb')}</td>` : ''}<td class="kd-n">${sum('lunch')}</td>${d.hasChoice ? `<td>${sum('a')} / ${sum('b')}</td>` : ''}<td>${sum('snack')}</td></tr>` : ''}
+    </tbody></table>
+
+    <div class="kd-facts">відсутні: <b>${d.absent || 0}</b> · не харчуються: <b>${d.off || 0}</b> · відмови: <b>${(d.skips || []).length}</b>${(d.extras || []).length ? ` · разові обіди: <b>${d.extras.length}</b>` : ''}${d.unset ? ` · <span class="kd-wtxt">батьки не відповіли: <b>${d.unset}</b> (не в замовленні)</span>` : ''}</div>
+
+    <div class="ko-foot"><span>Поіменний список — «📝 Хто що замовив» → «Аркуш на друк».</span><span>Push School Warsaw · надруковано ${escHtml(stamp)}</span></div>
+  </div>`;
+}
+
+window.printKitchenDay = function(mode){
+  const w = window.__kitchenWeek, holder = document.getElementById('print-area');
+  if(!w || !holder) return;
+  const sel = document.querySelector('#k-counts .kd-day');
+  const i = Math.max(0, w.perDay.findIndex(d => d.date === (sel && sel.value)));
+  const d = w.perDay[i];
+  if(!d || d.closed) return showToast(d ? `${human(d.date)}: ${d.closed} — школа не годує` : 'Немає даних');
+  holder.innerHTML = kitchenDaySheetHtml(d, w.menus[i]);
+  const prevTitle = document.title;
+  document.title = `Кухня на день ${human(d.date)}`;   // стане іменем PDF-файлу
+  const go = () => {
+    document.body.classList.add('printing');
+    window.print();
+    setTimeout(() => { document.body.classList.remove('printing'); holder.innerHTML = ''; document.title = prevTitle; }, 600);
+  };
+  if(mode === 'pdf'){ showToast('У вікні друку оберіть «Зберегти як PDF»'); setTimeout(go, 400); }
+  else go();
+};
 
 window.refreshKitchen = function(){
   const el = document.getElementById('k-week');
