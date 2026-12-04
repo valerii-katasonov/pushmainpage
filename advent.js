@@ -745,15 +745,16 @@ function bonusAdmHtml(st){
 // Галочку може поставити й директор (правила бази це дозволяють) — напр.,
 // коли класного керівника немає й вручала адміністрація.
 // ✏️ Що отримала дитина — можна замінити: інший варіант зі списку або своє
-// («Інше…»). «🎲 …» — повернути те, що випало саме.
+// («Інше…»). Перший пункт — те, що випало саме (вибрати його = скасувати заміну).
 function pickSelect(b, cls, r){
   const opts = b.opts.length ? b.opts : [b.name];
   const cur = r.edited ? r.pick : '';
   const list = [...opts.filter(o => o !== r.auto), ...(cur && !opts.includes(cur) ? [cur] : [])];
-  return `<span class="adv-bnw-pk${r.edited ? ' edited' : ''}"><select data-a="bnw-pick" data-cls="${escHtml(cls)}" data-sid="${escHtml(r.sid)}" data-n="${b.n}" aria-label="Що отримав(ла) ${escHtml(r.name)}">
-      <option value=""${cur ? '' : ' selected'}>🎲 ${escHtml(r.auto)}</option>
-      ${list.map(o => `<option value="${escHtml(o)}"${o === cur ? ' selected' : ''}>✏️ ${escHtml(o)}</option>`).join('')}
-      <option value="__other">✏️ Інше…</option></select>${r.edited ? '<i>змінено</i>' : ''}</span>`;
+  // Заміну навмисно не виділяємо: у списку просто те, що дитина отримує
+  return `<span class="adv-bnw-pk"><select data-a="bnw-pick" data-cls="${escHtml(cls)}" data-sid="${escHtml(r.sid)}" data-n="${b.n}" aria-label="Що отримав(ла) ${escHtml(r.name)}">
+      <option value=""${cur ? '' : ' selected'}>${escHtml(r.auto)}</option>
+      ${list.map(o => `<option value="${escHtml(o)}"${o === cur ? ' selected' : ''}>${escHtml(o)}</option>`).join('')}
+      <option value="__other">Інше…</option></select></span>`;
 }
 // Перемалювати лише блок сюрпризів, не все вікно: розгорнуті дні й
 // прокрутка лишаються, директор продовжує з того ж місця.
