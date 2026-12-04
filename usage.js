@@ -269,7 +269,11 @@ export function buildUsageReport(teachers, merged){
     const days = pool.reduce((s, t) => s + ((merged[t.uid] || {})[f.k] || 0), 0);
     const acts = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_au_' + f.k] || 0), 0);
     const made = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_dt_' + f.k] || 0), 0);
-    return { ...f, users: users.length, N: pool.length, days, acts, made, src: sourceOf(f) };
+    // Хто саме: для розгортання рядка функції в звіті
+    const row = t => { const m = merged[t.uid] || {}; return { name: t.name, d: Math.max(m[f.k] || 0, m['_dt_' + f.k] || 0), a: m['_au_' + f.k] || 0 }; };
+    const who = users.map(row).sort((x, y) => (y.d + y.a) - (x.d + x.a) || x.name.localeCompare(y.name, 'uk'));
+    const nobody = pool.filter(t => !users.includes(t)).map(t => t.name).sort((x, y) => x.localeCompare(y, 'uk'));
+    return { ...f, users: users.length, N: pool.length, days, acts, made, src: sourceOf(f), who, nobody };
   }).sort((a, b) => (a.N ? a.users / a.N : 1) - (b.N ? b.users / b.N : 1) || a.l.localeCompare(b.l, 'uk'));
   const byTeacher = teachers.map(t => {
     const used = usedSet(merged[t.uid]);
@@ -380,10 +384,17 @@ function renderUsage(rep, ym){
     // «ніхто» було б неправдою: ми просто не знаємо
     const unknown = !f.users && f.src === 'view' && !rep.viewed && !early;
     const extra = [f.ct ? 'лише класні керівники' : '', f.days ? `відкривали днів: ${f.days}` : '', f.made ? `днів зі створеним: ${f.made}` : '', f.acts ? `дій: ${f.acts}` : ''].filter(Boolean).join(' · ');
-    h += `<li class="${f.users || !f.N ? '' : unknown ? 'us-unk' : 'us-zero'}"><span class="us-l">${escHtml(f.l)} <span class="us-src ${f.src}">${{ data: 'дані', audit: 'журнал', view: 'відкриття' }[f.src]}</span></span>`
+    // Натиснули на рядок — видно, ХТО користується (і хто ні)
+    const sum = `<span class="us-l">${escHtml(f.l)} <span class="us-src ${f.src}">${{ data: 'дані', audit: 'журнал', view: 'відкриття' }[f.src]}</span></span>`
       + `<span class="us-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`
       + `<span class="us-n">${!f.N ? '—' : f.users ? `${f.users} з ${f.N}` : unknown ? 'немає даних' : 'ніхто'}</span>`
-      + (extra ? `<small class="us-x">${escHtml(extra)}</small>` : '') + '</li>';
+      + (extra ? `<small class="us-x">${escHtml(extra)}</small>` : '');
+    const body = !f.N ? '' : `<div class="us-who">`
+      + (f.who.length ? `<p class="us-chips-h">Користуються (${f.who.length}):</p><div class="us-chips">${f.who.map(w => `<span data-no-i18n>${escHtml(w.name)}${w.d ? ` <small>${w.d} дн</small>` : w.a ? ` <small>${w.a} дій</small>` : ''}</span>`).join('')}</div>` : '')
+      + (f.nobody.length && !unknown ? `<p class="us-chips-h">Не користувались (${f.nobody.length}):</p><div class="us-chips off">${f.nobody.map(n => `<span data-no-i18n>${escHtml(n)}</span>`).join('')}</div>` : '')
+      + (unknown ? '<p class="us-chips-h">Відкриття цієї функції поки не записуються — хто нею користується, не видно.</p>' : '')
+      + `</div>`;
+    h += `<li class="${f.users || !f.N ? '' : unknown ? 'us-unk' : 'us-zero'}">${f.N ? `<details><summary>${sum}</summary>${body}</details>` : `<div class="us-row">${sum}</div>`}</li>`;
   });
   h += '</ul><h4 class="us-h">Учителі — чим не користуються</h4><ul class="us-tch">';
   rep.byTeacher.forEach(t => {
