@@ -740,7 +740,7 @@ function bonusAdmHtml(st){
       <select data-b="n" aria-label="День"${b.n <= D ? ' disabled title="Цей день уже настав — перенести не можна"' : ''}>${dayOpt(b.n)}</select>
       <input data-b="name" maxlength="60" value="${escHtml(b.name)}" placeholder="Назва сюрпризу" aria-label="Назва сюрпризу">
       <input data-b="note" maxlength="80" value="${escHtml(b.note)}" placeholder="Примітка (необовʼязково)" aria-label="Примітка">
-      <input data-b="opts" maxlength="150" value="${escHtml(b.opts.join(' / '))}" placeholder="Кожному випадково: варіанти через / (необовʼязково)" aria-label="Варіанти: кожній дитині випадково один"${b.n <= D ? ' disabled title="Цей день уже настав — варіанти змінювати не можна"' : ''}>
+      <input data-b="opts" maxlength="150" value="${escHtml(b.opts.join(' / '))}" placeholder="Кожному випадково: варіанти через / (необовʼязково)" aria-label="Варіанти: кожній дитині випадково один"${b.n <= D ? ' title="Цей день уже настав — назви варіантів можна уточнити, але не додавати, не прибирати й не міняти порядок"' : ''}${b.n <= D && !b.opts.length ? ' disabled' : ''}>
       <span class="lf">${stat(b.n)}${split(b)}</span>
       <button type="button" class="del" data-a="bn-del" aria-label="Прибрати сюрприз ${b.n} грудня">✕</button></div>`).join('')}</div>`
     : `<p class="adv-adm-note">Сюрпризів ще немає.</p>`}
@@ -941,9 +941,24 @@ async function admChange(e){
       if(!name){ t.value = cur.name; return showToast('Вкажіть назву сюрпризу'); }
       const opts = (t.dataset.b === 'opts' ? splitOpts(t.value) : cur.opts).map(o => o.slice(0, 40));
       if(opts.length === 1){ t.value = cur.opts.join(' / '); return showToast('Для випадкового вибору потрібно хоча б 2 варіанти'); }
-      if(t.dataset.b === 'opts' && old <= advDay(nowMs(), st.y)){ t.value = cur.opts.join(' / '); return showToast('Цей день уже настав — варіанти змінювати не можна'); }
+      // Настав день — дітям уже випали варіанти за ПОЗИЦІЄЮ в списку. Додати
+      // чи прибрати варіант означало б перетасувати, хто що отримав. А от
+      // уточнити назву на тому ж місці можна («+3 бали» → «+3 бали в
+      // мотиваційну систему»): кожна дитина просто побачить нову назву.
+      let renamed = null;
+      if(t.dataset.b === 'opts' && old <= advDay(nowMs(), st.y)){
+        if(opts.length !== cur.opts.length){ t.value = cur.opts.join(' / '); return showToast('Цей день уже настав — можна лише перейменувати варіанти, не додаючи й не прибираючи (і не міняючи порядок)'); }
+        renamed = cur.opts.map((o, i) => [o, opts[i]]).filter(([a, b]) => a !== b);
+        if(renamed.length && !confirm(`Перейменувати?\n\n${renamed.map(([a, b]) => `«${a}» → «${b}»`).join('\n')}\n\nДіти, які вже отримали цей варіант, побачать нову назву. Порядок варіантів не міняйте — за ним визначається, кому що випало.`)){ t.value = cur.opts.join(' / '); return; }
+      }
       const rec = { name }; if(note) rec.note = note; if(opts.length) rec.opts = opts.join('|');
       const patch = { [`advent_cfg/bonus/d${n}`]: rec };
+      // Ручні заміни зі старою назвою — теж на нову
+      if(renamed && renamed.length){
+        const map = Object.fromEntries(renamed);
+        for(const [cls, kids] of Object.entries(st.bonusPicks || {})) for(const [sid, d] of Object.entries(kids || {}))
+          if(d && typeof d['d' + old] === 'string' && map[d['d' + old]]) patch[`advent/${st.y}/bonus_pick/${cls}/${sid}/d${old}`] = map[d['d' + old]];
+      }
       if(n !== old) patch[`advent_cfg/bonus/d${old}`] = null;
       await update(ref(db), patch);
       showToast('Збережено'); cfgCache = null;
