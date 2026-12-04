@@ -275,10 +275,11 @@ window.closeAdvent = closeAdvent;
 async function reloadOv(){
   const st = ovState; if(!st) return;
   const D = advDay(stNow(st), st.y);
-  if(st.demo){ st.award = D >= 22 ? demoAward(st) : null; st.bonusGiven = {}; st.ov.innerHTML = demoBar(st, D) + ovHtml(st, D); return; }
+  if(st.demo){ st.award = D >= 22 ? demoAward(st) : null; st.bonusGiven = {}; st.bonusPicks = {}; st.ov.innerHTML = demoBar(st, D) + ovHtml(st, D); return; }
   st.rec = await val(`advent/${st.y}/open/${st.kid.cls}/${st.kid.sid}`).catch(() => null) || {};
   st.award = D >= 22 ? await val(`advent/${st.y}/award/${st.kid.cls}/${st.kid.sid}`).catch(() => null) : null;
   st.bonusGiven = bonusList(st.cfg).length ? await val(`advent/${st.y}/bonus_given/${st.kid.cls}/${st.kid.sid}`).catch(() => null) || {} : {};
+  st.bonusPicks = bonusList(st.cfg).length ? await val(`advent/${st.y}/bonus_pick/${st.kid.cls}/${st.kid.sid}`).catch(() => null) || {} : {};
   if(ovState !== st) return;
   st.ov.innerHTML = ovHtml(st, D);
 }
@@ -314,7 +315,7 @@ function ovHtml(st, D){
   }
   if(D >= 22) banner += prizeHtml(st.award, D, st.y, cnt);
   const myBonus = bonusList(cfg).filter(b => rec && typeof rec['d' + b.n] === 'number');
-  if(myBonus.length) banner += `<div class="adv-bonus-my"><b>🎁 Твої сюрпризи</b>${myBonus.map(b => `<span><i>${b.n} грудня</i> ${escHtml(bonusPick(b, st.y, kid.sid))}${b.note ? ` <small>${escHtml(b.note)}</small>` : ''}<em>${st.bonusGiven && st.bonusGiven['d' + b.n] ? '✓ вручено' : 'забери в класного керівника'}</em></span>`).join('')}</div>`;
+  if(myBonus.length) banner += `<div class="adv-bonus-my"><b>🎁 Твої сюрпризи</b>${myBonus.map(b => `<span><i>${b.n} грудня</i> ${escHtml(bonusPick(b, st.y, kid.sid, st.bonusPicks))}${b.note ? ` <small>${escHtml(b.note)}</small>` : ''}<em>${st.bonusGiven && st.bonusGiven['d' + b.n] ? '✓ вручено' : 'подробиці — у класного керівника'}</em></span>`).join('')}</div>`;
   const h = tierHint(cnt, rec, D, tiers);
   const rank = t => t === 'none' ? 3 : TIERS.indexOf(t);
   const tierRows = TIERS.map(t => `<li class="${h.now === t ? 'now' : ''}"><i class="adv-dot ${t}"></i><span>${TIER_LABEL[t]}</span><em>${t === 'gold' ? `усі ${tiers.gold}` : `від ${tiers[t]}`}</em></li>`).join('');
@@ -348,7 +349,7 @@ export function rulesHtml(cfg, tiers, open){
     <li><b>Пропустили день?</b> Віконце можна відкрити ще й наступного дня. Потім воно закривається. Останнє, 21-ше, — до 7:00 22 грудня.</li>
     <li><b>Ялинка одна на дитину.</b> Відкривати може і дитина, і будь-хто з батьків — іграшка зараховується один раз.</li>
     <li><b>У кожному віконці — добре діло на день.</b> Це не обовʼязково, просто для гарного настрою.</li>
-    ${dates ? `<li><b>🎁 ${escHtml(dates)}</b> у віконці ще й сюрприз від школи. Його отримує кожен, хто відкрив це віконце (у свій день або наступного)${bonusList(cfg).some(b => b.opts.length) ? ', а який саме — випадає кожному свій' : ''}. Забрати — в класного керівника.</li>` : ''}
+    ${dates ? `<li><b>🎁 ${escHtml(dates)}</b> у віконці ще й сюрприз від школи. Його отримує кожен, хто відкрив це віконце (у свій день або наступного)${bonusList(cfg).some(b => b.opts.length) ? ', а який саме — випадає кожному свій' : ''}. Подробиці — у класного керівника.</li>` : ''}
     <li><b>22 грудня о 7:00</b> засвітиться зірка й підсумуються іграшки: 🥇 усі ${tiers.gold} — золотий, 🥈 від ${tiers.silver} — срібний, 🥉 від ${tiers.bronze} — бронзовий приз. Який саме подарунок — випадає з подарунків свого рівня.</li>
     <li><b>Приз вручає класний керівник.</b> Менше ${tiers.bronze} іграшок — без призу, але з подякою за участь.</li>
   </ol></details>`;
@@ -473,7 +474,7 @@ function showReveal(st, n){
     <div class="adv-rev-orn">${ornamentSvg(n)}</div>
     <span class="adv-rev-new">Нова іграшка!</span>
     <h3>${escHtml(ORN_NAMES[n - 1])}</h3>
-    ${bonusOf(st.cfg, n) ? `<div class="adv-bonus-rev"><small>🎁 А ЩЕ — СЮРПРИЗ!</small><b>${escHtml(bonusPick(bonusOf(st.cfg, n), st.y, st.kid.sid))}</b>${bonusOf(st.cfg, n).note ? `<span>${escHtml(bonusOf(st.cfg, n).note)}</span>` : ''}<em>Забери в класного керівника</em></div>` : ''}
+    ${bonusOf(st.cfg, n) ? `<div class="adv-bonus-rev"><small>🎁 А ЩЕ — СЮРПРИЗ!</small><b>${escHtml(bonusPick(bonusOf(st.cfg, n), st.y, st.kid.sid, st.bonusPicks))}</b>${bonusOf(st.cfg, n).note ? `<span>${escHtml(bonusOf(st.cfg, n).note)}</span>` : ''}<em>Подробиці — у класного керівника</em></div>` : ''}
     <div class="adv-deed"><small>ДОБРА СПРАВА НА СЬОГОДНІ</small><span>${escHtml(KIND_DEEDS[n - 1])}</span></div>
     <div class="adv-prog"><span>На ялинці ${cnt} із ${DOORS}</span><span>${h.now === 'none' ? 'поки без призу' : TIER_LABEL[h.now].toLowerCase()}</span></div>
     <div class="adv-bar" role="img" aria-label="Зібрано ${cnt} із ${DOORS}"><i style="width:${pct}%"></i>${mark('bronze')}${mark('silver')}</div>
@@ -501,12 +502,13 @@ export async function paintTeacherCard(){
   const tiers = { ...DEFAULT_TIERS, ...(cfg.tiers || {}) };
   // Сюрпризи, день яких уже настав
   const bonus = bonusList(cfg).filter(b => b.n <= Math.min(D, DOORS));
-  const lists = {}, opens = {}, given = {}; let failed = '';
+  const lists = {}, opens = {}, given = {}, picks = {}; let failed = '';
   for(const cls of mine){
     try{
       lists[cls] = await val(`students_list/${cls}`) || {};
       opens[cls] = await val(`advent/${y}/open/${cls}`) || {};
       given[cls] = bonus.length ? (await val(`advent/${y}/bonus_given/${cls}`) || {}) : {};
+      picks[cls] = bonus.length ? (await val(`advent/${y}/bonus_pick/${cls}`).catch(() => null) || {}) : {};
     }catch(err){ failed = err.message || 'немає доступу'; }
   }
   if(my !== tSeq) return;
@@ -517,7 +519,7 @@ export async function paintTeacherCard(){
   }else{
     // 🎁 Кому сьогодні (і раніше) вручити сюрприз
     for(const cls of mine){
-      const h = bonusTeacherHtml(cls, bonus, lists[cls], opens[cls], given[cls], y);
+      const h = bonusTeacherHtml(cls, bonus, lists[cls], opens[cls], given[cls], y, picks[cls]);
       if(h) parts.push(h);
     }
     if(before){
@@ -558,14 +560,14 @@ export async function paintTeacherCard(){
   };
 }
 // 🎁 Блок класного керівника: по кожному сюрпризу — хто відкрив те віконце, галочка «вручено»
-function bonusTeacherHtml(cls, bonus, list, opens, given, y){
+function bonusTeacherHtml(cls, bonus, list, opens, given, y, picks){
   if(!bonus.length) return '';
   const blocks = bonus.slice().reverse().map(b => {
     const rows = bonusWinners(list, opens, b.n);
     const done = rows.filter(r => given && given[r.sid] && given[r.sid]['d' + b.n]).length;
     return `<details class="adv-pg adv-bn"${done < rows.length ? ' open' : ''}><summary><b>🎁 ${b.n} грудня · ${escHtml(b.opts.length ? b.opts.join(' / ') : b.name)}</b><span>вручено ${done} із ${rows.length}</span>${b.note ? `<small>${escHtml(b.note)}</small>` : ''}</summary>
       <div class="adv-pg-rows">${rows.length ? rows.map(r => `<label class="adv-tc-row"><input type="checkbox" ${given && given[r.sid] && given[r.sid]['d' + b.n] ? 'checked' : ''} data-cls="${escHtml(cls)}" data-sid="${escHtml(r.sid)}" data-bonus="d${b.n}">
-        <span><b data-no-i18n>${escHtml(r.name)}</b>${b.opts.length ? `<small>${escHtml(bonusPick(b, y, r.sid))}</small>` : ''}</span></label>`).join('') : '<p class="adv-adm-note">Віконце цього дня ще ніхто не відкрив.</p>'}</div></details>`;
+        <span><b data-no-i18n>${escHtml(r.name)}</b>${(b.opts.length || (picks && picks[r.sid] && picks[r.sid]['d' + b.n])) ? `<small>${escHtml(bonusPick(b, y, r.sid, picks && picks[r.sid]))}</small>` : ''}</span></label>`).join('') : '<p class="adv-adm-note">Віконце цього дня ще ніхто не відкрив.</p>'}</div></details>`;
   }).join('');
   return `<div class="adv-tc"><div class="adv-tc-h"><b>🎁 Сюрпризи адвенту · ${escHtml(clsLabel(cls))}</b><span>кожному, хто відкрив віконце</span></div>${blocks}</div>`;
 }
@@ -589,11 +591,11 @@ async function admLoad(){
   const st = adm; if(!st) return;
   const cfg = await readCfg(true);
   const y = isOn(cfg) ? String(cfg.year) : (cfg.year ? String(cfg.year) : adventYear());
-  const [prizes, opens, awards, students, bonusGiven] = await Promise.all([
+  const [prizes, opens, awards, students, bonusGiven, bonusPicks] = await Promise.all([
     val('advent_prizes').catch(() => null), val(`advent/${y}/open`).catch(() => null),
     val(`advent/${y}/award`).catch(() => null), val('students_list').catch(() => null),
-    val(`advent/${y}/bonus_given`).catch(() => null)]);
-  Object.assign(st, { cfg, y, prizes: prizes || {}, opens: opens || {}, awards: awards || {}, students: students || {}, bonusGiven: bonusGiven || {} });
+    val(`advent/${y}/bonus_given`).catch(() => null), val(`advent/${y}/bonus_pick`).catch(() => null)]);
+  Object.assign(st, { cfg, y, prizes: prizes || {}, opens: opens || {}, awards: awards || {}, students: students || {}, bonusGiven: bonusGiven || {}, bonusPicks: bonusPicks || {} });
   if(adm !== st) return;
   st.ov.querySelector('.adv-adm').innerHTML = admHtml(st);
   st.ov.querySelector('.adv-adm').onchange = admChange;
@@ -623,8 +625,11 @@ export const splitOpts = v => String(v || '').split(/[|\/;\n]/).map(x => x.trim(
 // Кожній дитині — свій варіант: випадковий старт (FNV-1a від року й учня), далі по колу.
 // Тож за три пʼятниці з трьома варіантами дитина отримає кожен по разу, без повторів.
 // Сталий: той самий у дитини, батьків і вчителя; нічого не пишемо в базу.
-export function bonusPick(b, y, sid){
+// ov — ручні заміни цієї дитини {d4: 'Таємна пошта'} (advent/{рік}/bonus_pick/{клас}/{учень})
+export function bonusPick(b, y, sid, ov){
   if(!b) return '';
+  const own = ov && ov['d' + b.n];
+  if(typeof own === 'string' && own.trim()) return own;
   if(!b.opts || !b.opts.length) return b.name;
   let h = 2166136261; const key = `${y}|${sid}`;
   for(let i = 0; i < key.length; i++){ h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -637,11 +642,12 @@ export function bonusWinners(list, opens, n){
     .sort((a, b) => a.name.localeCompare(b.name, 'uk'));
 }
 // 🎁 Хто що отримав за сюрпризом — по класах (директор; чиста функція)
-export function bonusReport(students, opens, given, b, y){
+export function bonusReport(students, opens, given, b, y, picks){
   const byNum = (a, c) => parseInt(String(a).slice(6)) - parseInt(String(c).slice(6));
   return Object.keys(opens || {}).sort(byNum).map(cls => {
     const rows = bonusWinners((students || {})[cls] || {}, opens[cls], b.n).map(r => ({ ...r,
-      pick: bonusPick(b, y, r.sid), given: !!(given && given[cls] && given[cls][r.sid] && given[cls][r.sid]['d' + b.n]) }));
+      auto: bonusPick(b, y, r.sid), edited: !!(picks && picks[cls] && picks[cls][r.sid] && picks[cls][r.sid]['d' + b.n]),
+      pick: bonusPick(b, y, r.sid, picks && picks[cls] && picks[cls][r.sid]), given: !!(given && given[cls] && given[cls][r.sid] && given[cls][r.sid]['d' + b.n]) }));
     return { cls, rows, done: rows.filter(r => r.given).length };
   }).filter(c => c.rows.length);
 }
@@ -719,8 +725,8 @@ function bonusAdmHtml(st){
   const split = b => {
     if(!b.opts.length) return '';
     const c = Object.fromEntries(b.opts.map(o => [o, 0]));
-    for(const l of Object.values(st.opens || {})) for(const [sid, r] of Object.entries(l || {}))
-      if(r && typeof r['d' + b.n] === 'number') c[bonusPick(b, st.y, sid)]++;
+    for(const [cls, l] of Object.entries(st.opens || {})) for(const [sid, r] of Object.entries(l || {}))
+      if(r && typeof r['d' + b.n] === 'number'){ const o = bonusPick(b, st.y, sid, st.bonusPicks?.[cls]?.[sid]); c[o] = (c[o] || 0) + 1; }
     return Object.values(c).some(Boolean) ? ' · ' + Object.entries(c).map(([o, k]) => `${escHtml(o)}: ${k}`).join(', ') : '';
   };
   return `${list.length ? `<div class="adv-adm-pz">${list.map(b => `<div class="adv-adm-row adv-bn-row" data-bn="${b.n}">
@@ -738,17 +744,36 @@ function bonusAdmHtml(st){
 // 👀 Директор: поіменно — хто відкрив віконце із сюрпризом, що випало, чи вручено.
 // Галочку може поставити й директор (правила бази це дозволяють) — напр.,
 // коли класного керівника немає й вручала адміністрація.
+// ✏️ Що отримала дитина — можна замінити: інший варіант зі списку або своє
+// («Інше…»). «🎲 …» — повернути те, що випало саме.
+function pickSelect(b, cls, r){
+  const opts = b.opts.length ? b.opts : [b.name];
+  const cur = r.edited ? r.pick : '';
+  const list = [...opts.filter(o => o !== r.auto), ...(cur && !opts.includes(cur) ? [cur] : [])];
+  return `<span class="adv-bnw-pk${r.edited ? ' edited' : ''}"><select data-a="bnw-pick" data-cls="${escHtml(cls)}" data-sid="${escHtml(r.sid)}" data-n="${b.n}" aria-label="Що отримав(ла) ${escHtml(r.name)}">
+      <option value=""${cur ? '' : ' selected'}>🎲 ${escHtml(r.auto)}</option>
+      ${list.map(o => `<option value="${escHtml(o)}"${o === cur ? ' selected' : ''}>✏️ ${escHtml(o)}</option>`).join('')}
+      <option value="__other">✏️ Інше…</option></select>${r.edited ? '<i>змінено</i>' : ''}</span>`;
+}
+// Перемалювати лише блок сюрпризів, не все вікно: розгорнуті дні й
+// прокрутка лишаються, директор продовжує з того ж місця.
+function repaintBonus(st){
+  const sec = st.ov.querySelector('.adv-bn-sec'); if(!sec) return;
+  const open = new Set([...sec.querySelectorAll('details.adv-bnw')].filter(d => d.open).map(d => d.querySelector('[data-bnw-sum]')?.dataset.bnwSum));
+  sec.innerHTML = bonusAdmHtml(st);
+  sec.querySelectorAll('details.adv-bnw').forEach(d => { d.open = open.has(d.querySelector('[data-bnw-sum]')?.dataset.bnwSum); });
+}
 function bonusWhoHtml(st){
   const D = advDay(nowMs(), st.y);
   const past = bonusList(st.cfg).filter(b => b.n <= Math.min(D, DOORS)).reverse();
   if(!past.length) return '';
   const blocks = past.map((b, i) => {
-    const rep = bonusReport(st.students, st.opens, st.bonusGiven, b, st.y);
+    const rep = bonusReport(st.students, st.opens, st.bonusGiven, b, st.y, st.bonusPicks);
     const got = rep.reduce((x, c) => x + c.rows.length, 0), done = rep.reduce((x, c) => x + c.done, 0);
     return `<details class="adv-pg adv-bnw"${i === 0 ? ' open' : ''}><summary><b>🎁 ${b.n} грудня · ${escHtml(b.opts.length ? b.opts.join(' / ') : b.name)}</b><span data-bnw-sum="${b.n}">вручено ${done} із ${got}</span></summary>
       <div class="adv-pg-rows">${rep.length ? rep.map(c => `<div class="adv-bnw-cls"><div class="adv-bnw-ch"><b>${escHtml(clsLabel(c.cls))}</b><span data-bnw-cls="${b.n}|${escHtml(c.cls)}">вручено ${c.done} із ${c.rows.length}</span></div>
         ${c.rows.map(r => `<label class="adv-tc-row${r.given ? ' done' : ''}"><input type="checkbox" ${r.given ? 'checked' : ''} data-a="bnw" data-cls="${escHtml(c.cls)}" data-sid="${escHtml(r.sid)}" data-n="${b.n}">
-          <span><b data-no-i18n>${escHtml(r.name)}</b>${b.opts.length ? `<small>${escHtml(r.pick)}</small>` : ''}</span><em>${r.given ? '✓ вручено' : 'ще ні'}</em></label>`).join('')}</div>`).join('')
+          <span><b data-no-i18n>${escHtml(r.name)}</b>${pickSelect(b, c.cls, r)}</span><em>${r.given ? '✓ вручено' : 'ще ні'}</em></label>`).join('')}</div>`).join('')
         : '<p class="adv-adm-note">Віконце цього дня ще ніхто не відкрив.</p>'}</div></details>`;
   }).join('');
   return `<div class="adv-bnw-wrap${st.bnwLeft ? ' only-left' : ''}"><div class="adv-bnw-h"><h5>👀 Хто що отримав</h5>
@@ -789,7 +814,7 @@ function admHtml(st){
     ${progressHtml(pg, DOORS)}</section>`; })() : ''}
   <section class="adv-adm-sec"><h4>🎁 Сюрпризи у віконцях</h4>
     <p class="adv-adm-note">Отримує кожен, хто відкрив віконце цього дня (або наздогнав наступного). Дитина бачить сюрприз, щойно відкриє віконце; класний керівник — список, кому вручити. Якщо вписати кілька варіантів через «/», кожній дитині випаде свій — випадково, а в наступні такі пʼятниці по черзі інші, без повторів.</p>
-    ${bonusAdmHtml(st)}
+    <div class="adv-bn-sec">${bonusAdmHtml(st)}</div>
   </section>
   <section class="adv-adm-sec"><h4>Рівні — скільки іграшок треба (із ${DOORS})</h4>
     <div class="adv-adm-tiers">${TIERS.map(t => `<label><i class="adv-dot ${t}"></i>${TIER_SHORT[t]} — від <input type="number" min="1" max="21" value="${tiers[t]}" data-tier="${t}" aria-label="${TIER_SHORT[t]}: від скількох іграшок"></label>`).join('')}</div>
@@ -838,6 +863,24 @@ async function admChange(e){
   const st = adm; if(!st) return;
   const t = e.target;
   if(t.dataset.a === 'bnw-left'){ st.bnwLeft = t.checked; t.closest('.adv-bnw-wrap')?.classList.toggle('only-left', t.checked); return; }
+  if(t.dataset.a === 'bnw-pick'){
+    const { cls, sid, n } = t.dataset, b = bonusOf(st.cfg, Number(n));
+    let v = t.value;
+    if(v === '__other'){
+      v = (prompt('Що отримала дитина? (до 60 символів)') || '').trim().slice(0, 60);
+      if(!v){ repaintBonus(st); return; }
+    }
+    if(v && v === bonusPick(b, st.y, sid)) v = '';   // те саме, що випало, — заміна не потрібна
+    t.disabled = true;
+    try{
+      await set(ref(db, `advent/${st.y}/bonus_pick/${cls}/${sid}/d${n}`), v || null);
+      const p = st.bonusPicks; ((p[cls] = p[cls] || {})[sid] = p[cls][sid] || {});
+      if(v) p[cls][sid]['d' + n] = v; else delete p[cls][sid]['d' + n];
+      showToast(v ? `Замінено: ${v}` : 'Повернуто те, що випало');
+    }catch(err){ showToast('Не вдалося зберегти: ' + (err.message || '')); }
+    repaintBonus(st);   // підсумки за варіантами, позначка «змінено»
+    return;
+  }
   if(t.dataset.a === 'bnw'){
     const { cls, sid, n } = t.dataset, on = t.checked;
     t.disabled = true;
@@ -847,7 +890,7 @@ async function admChange(e){
       ((g[cls] = g[cls] || {})[sid] = g[cls][sid] || {});
       if(on) g[cls][sid][k] = true; else delete g[cls][sid][k];
       const row = t.closest('.adv-tc-row'); row.classList.toggle('done', on); row.querySelector('em').textContent = on ? '✓ вручено' : 'ще ні';
-      const b = bonusOf(st.cfg, Number(n)), rep = bonusReport(st.students, st.opens, g, b, st.y);
+      const b = bonusOf(st.cfg, Number(n)), rep = bonusReport(st.students, st.opens, g, b, st.y, st.bonusPicks);
       const c = rep.find(x => x.cls === cls), box = st.ov;
       const cs = box.querySelector(`[data-bnw-cls="${n}|${cls}"]`); if(cs && c) cs.textContent = `вручено ${c.done} із ${c.rows.length}`;
       const ss = box.querySelector(`[data-bnw-sum="${n}"]`); if(ss) ss.textContent = `вручено ${rep.reduce((x, y2) => x + y2.done, 0)} із ${rep.reduce((x, y2) => x + y2.rows.length, 0)}`;
@@ -950,10 +993,10 @@ async function admClick(e){
   }
   if(a === 'bn-csv'){
     const D = advDay(nowMs(), st.y);
-    const rows = [['Дата', 'Сюрприз', 'Клас', 'Учень', 'Що випало', 'Вручено']];
+    const rows = [['Дата', 'Сюрприз', 'Клас', 'Учень', 'Що отримує', 'Змінено вручну', 'Вручено']];
     for(const b of bonusList(st.cfg).filter(x => x.n <= Math.min(D, DOORS)))
-      for(const c of bonusReport(st.students, st.opens, st.bonusGiven, b, st.y))
-        for(const r of c.rows) rows.push([`${b.n}.12.${st.y}`, b.name, clsLabel(c.cls), r.name, r.pick, r.given ? 'так' : 'ні']);
+      for(const c of bonusReport(st.students, st.opens, st.bonusGiven, b, st.y, st.bonusPicks))
+        for(const r of c.rows) rows.push([`${b.n}.12.${st.y}`, b.name, clsLabel(c.cls), r.name, r.pick, r.edited ? `так (випало: ${r.auto})` : '', r.given ? 'так' : 'ні']);
     const cell = v => { const t = String(v); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
     const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `advent-${st.y}-syurpryzy.csv`;
