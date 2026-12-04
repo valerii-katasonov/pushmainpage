@@ -3800,7 +3800,7 @@ export async function removePushDevice(uid){
   lsSet(PUSH_DEV_KEY, null);
 }
 // Стан для кнопки: 'unsupported' | 'denied' | 'on' | 'off'
-// ══════════ «ШКОЛА ПРОСИТЬ УВІМКНУТИ СПОВІЩЕННЯ» ══════════
+// ══════════ «УВІМКНІТЬ СПОВІЩЕННЯ, ЩОБ НЕ ПРОПУСТИТИ ВАЖЛИВЕ» ══════════
 // Увімкнути сповіщення за людину неможливо: дозвіл дає лише вона сама на
 // своєму пристрої. Тому адміністрація в «📱 Хто зі сповіщеннями» тисне
 // «🔔 Нагадати» (push_nudge/{пошта}), а людина при наступному вході бачить
@@ -3829,8 +3829,8 @@ export async function checkPushNudge(){
   ov.className = 'modal-overlay pn-ov'; ov.style.display = 'flex'; ov.style.zIndex = '1090';
   ov.innerHTML = `<div class="modal-content pn" role="dialog" aria-modal="true" aria-labelledby="pn-t">
     <div class="pn-ic" aria-hidden="true">🔔</div>
-    <h3 id="pn-t">Школа просить увімкнути сповіщення</h3>
-    <p class="pn-p">Так ви не пропустите повідомлення вчителя, заміни уроків, оголошення й важливе про дитину.</p>
+    <h3 id="pn-t">Увімкніть сповіщення, щоб не пропустити важливе</h3>
+    <p class="pn-p">Повідомлення вчителя, заміни уроків, оголошення й новини про дитину приходитимуть одразу на телефон.</p>
     ${kind === 'install' ? `<div class="pn-inst">${installMarkup()}</div><p class="pn-note">Після встановлення відкрийте портал <b>з іконки на екрані</b> — і натисніть «Увімкнути» в цьому ж вікні.</p>`
       : kind === 'denied' ? `<p class="pn-warn">Сповіщення заблоковані в налаштуваннях телефона. Відкрийте <b>Налаштування → Сповіщення</b> (або налаштування браузера → сайти → <b>push.school</b>) і дозвольте їх, потім поверніться сюди.</p>`
       : `<button type="button" class="ui-btn ui-btn-1 pn-go" data-pn="go">🔔 Увімкнути сповіщення</button>`}
