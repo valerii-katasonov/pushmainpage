@@ -197,16 +197,20 @@ function visibleTo(a, role, cls){
 export async function renderNewsFeed(containerId){
   const box = document.getElementById(containerId);
   if(!box) return;
-  box.innerHTML = '<p class="empty-msg is-loading">Завантаження...</p>';
+  const admin = containerId === 'd-news-feed';
+  // Стрічку директора не стираємо на час оновлення (після «Видалити»,
+  // «Нагадати», «Термін»): інакше сторінка схлопується до «Завантаження…»
+  // і прокрутка відлітає нагору, а людина була на 25-му оголошенні.
+  if(admin && box.querySelector('.nwa-list')) box.classList.add('nwa-busy');
+  else box.innerHTML = '<p class="empty-msg is-loading">Завантаження...</p>';
   try{
-    const admin = containerId === 'd-news-feed';
     const all = await loadNews(admin ? ADMIN_LIMIT : FEED_LIMIT);
     const role = currentUserData?.role;
     const cls  = currentUserData?.class || getActiveClass?.();
     const list = all.filter(a => visibleTo(a, role, cls));
     const seen = lastSeen();
     // Директор: компактна стрічка з фільтрами, групами за часом і сторінками
-    if(admin){ renderAdminFeed(box, list, seen); markSeen(); return; }
+    if(admin){ box.classList.remove('nwa-busy'); renderAdminFeed(box, list, seen); markSeen(); return; }
 
     if(!list.length){
       box.innerHTML = '<p class="empty-msg">Оголошень поки немає.</p>';
@@ -256,6 +260,7 @@ export async function renderNewsFeed(containerId){
     window.hydrateNewsReactions?.(box);   // реакції й «хто переглянув» (news-reactions.js)
     markSeen();
   }catch(e){
+    box.classList.remove('nwa-busy');
     box.innerHTML = `<p class="empty-msg" style="color:var(--danger);">Не вдалося завантажити: ${escHtml(e.message)}</p>`;
   }
 }
@@ -301,7 +306,8 @@ export function adminNewsFilter(list, o, now, uid){
     return true;
   });
 }
-let adm = { f: 'all', to: '', q: '', shown: ADMIN_PAGE, list: [], seen: 0 };
+// open — розгорнуті картки: після «Нагадати» чи зміни терміну картка лишається відкритою
+let adm = { f: 'all', to: '', q: '', shown: ADMIN_PAGE, list: [], seen: 0, open: new Set() };
 const ADM_CHIPS = [['all', 'Усі'], ['active', 'Активні'], ['imp', '❗ Важливі'], ['mine', 'Мої'], ['ended', 'Завершені']];
 
 function renderAdminFeed(box, list, seen){
@@ -327,6 +333,7 @@ function renderAdminFeed(box, list, seen){
       if(top){
         const art = top.closest('article'), open = art.classList.toggle('open');
         top.setAttribute('aria-expanded', String(open));
+        if(open) adm.open.add(art.dataset.id); else adm.open.delete(art.dataset.id);
       }
     });
   }
@@ -380,8 +387,9 @@ function adminCard(a, now, uid, role){
   const rest = a.title ? text : (first ? text.slice(first[0].length) : text).trim();
   const when = new Date(a.ts || 0).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const exp = a.expTs ? `<span class="nwa-exp${ended ? ' end' : ''}">${ended ? '⏹ завершено' : '⏰ до'} ${escHtml(human(new Date(a.expTs).toISOString().slice(0, 10)))}</span>` : '';
-  return `<article class="nw-item nwa${a.important ? ' imp' : ''}${newsColorClass(a)}${isNew ? ' new' : ''}${ended ? ' nwa-end' : ''}">
-    <button type="button" class="nwa-top" aria-expanded="false">
+  const open = adm.open.has(a.id);
+  return `<article class="nw-item nwa${a.important ? ' imp' : ''}${newsColorClass(a)}${isNew ? ' new' : ''}${ended ? ' nwa-end' : ''}${open ? ' open' : ''}" data-id="${escHtml(a.id)}">
+    <button type="button" class="nwa-top" aria-expanded="${open}">
       <span class="nwa-tags">${badgeHtml(a)}${a.important ? IMP_TAG : ''}${isNew ? '<span class="nw-dot" data-tip="Нове"></span>' : ''}</span>
       <span class="nwa-title">${escHtml(head)}</span>
       <span class="nwa-time" title="${escHtml(when)}">${escHtml(timeAgo(a.ts || 0))}</span>
