@@ -92,17 +92,19 @@ const SEEN_KEY = 'push_use_seen';
 // Пам'ять сесії — основна (працює й там, де localStorage закритий:
 // приватне вікно), localStorage — щоб не рахувати двічі після перезаходу.
 let memSeen = null;
-function seenToday(){
-  if(memSeen && memSeen.d === localDateString) return memSeen;
+// Окремо для кожного акаунта: на спільному компʼютері у вчительській
+// функцію, яку вже відкрив один учитель, інакше не зараховувало б іншому.
+function seenToday(uid){
+  if(memSeen && memSeen.d === localDateString && memSeen.u === uid) return memSeen;
   let v = null;
   try{ v = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); }catch(e){}
-  memSeen = (v && v.d === localDateString && Array.isArray(v.k)) ? v : { d: localDateString, k: [] };
+  memSeen = (v && v.d === localDateString && v.u === uid && Array.isArray(v.k)) ? v : { d: localDateString, u: uid, k: [] };
   return memSeen;
 }
 export function trackUse(k){
   const u = currentUserData, uid = auth && auth.currentUser && auth.currentUser.uid;
   if(!k || !u || !uid || !isTeacherRole(u.role)) return false;
-  const seen = seenToday();
+  const seen = seenToday(uid);
   if(seen.k.includes(k)) return false;
   seen.k.push(k);
   try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){}
@@ -154,8 +156,35 @@ export function mergeUse(usage, audit){
 }
 export function usedSet(row){
   const s = new Set();
-  Object.entries(row || {}).forEach(([k, n]) => { if(n > 0) s.add(k.replace(/^_au_/, '')); });
+  Object.entries(row || {}).forEach(([k, n]) => { if(n > 0) s.add(k.replace(/^_(au|dt)_/, '')); });
   return s;
+}
+// ФАКТИ З САМИХ ДАНИХ. Відкриття кнопок рахуються лише з браузера, а
+// журнал дій пише не все (збереження ДЗ, наприклад, туди не йде). Тому
+// дивимось і на те, що вчитель фактично створив за місяць — хто автор:
+//   authors/{клас}/{дата}/{предмет} = uid           → 📚 ДЗ
+//   comment_meta/{клас}/{дата}/{предмет}/{учень}.by  → 💬 коментарі
+//   stickers/{клас}/{учень}/{ключ}.by + date         → 🌟 наліпки
+// Рахуємо ДНІ (як і решту): {uid: {_dt_hw: днів, …}}.
+export function factsFromData({ authors, commentMeta, stickers }, ym){
+  const days = {};
+  const add = (uid, k, date) => {
+    if(typeof uid !== 'string' || !uid || !String(date || '').startsWith(ym)) return;
+    ((days[uid] = days[uid] || {})[k] = days[uid][k] || new Set()).add(String(date).slice(0, 10));
+  };
+  for(const byDate of Object.values(authors || {})) for(const [date, subj] of Object.entries(byDate || {}))
+    for(const uid of Object.values(subj || {})) add(uid, 'hw', date);
+  for(const byDate of Object.values(commentMeta || {})) for(const [date, subj] of Object.entries(byDate || {}))
+    for(const kids of Object.values(subj || {})) for(const m of Object.values(kids || {})) add(m && m.by, 'comment', date);
+  for(const kids of Object.values(stickers || {})) for(const recs of Object.values(kids || {})) for(const r of Object.values(recs || {}))
+    if(r && typeof r === 'object') add(r.by, 'sticker', r.date || (r.ts ? new Date(r.ts).toISOString().slice(0, 10) : ''));
+  const out = {};
+  for(const [uid, fs] of Object.entries(days)) for(const [k, set] of Object.entries(fs)) (out[uid] = out[uid] || {})['_dt_' + k] = set.size;
+  return out;
+}
+export function addFacts(merged, facts){
+  for(const [uid, fs] of Object.entries(facts || {})) Object.assign(merged[uid] = merged[uid] || {}, fs);
+  return merged;
 }
 // teachers: [{uid, name, head}] → зведення по функціях і по людях.
 // Функції з ct:true (статистика класу, класна година) є лише в класного
@@ -169,7 +198,8 @@ export function buildUsageReport(teachers, merged){
     const users = pool.filter(t => usedSet(merged[t.uid]).has(f.k));
     const days = pool.reduce((s, t) => s + ((merged[t.uid] || {})[f.k] || 0), 0);
     const acts = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_au_' + f.k] || 0), 0);
-    return { ...f, users: users.length, N: pool.length, days, acts };
+    const made = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_dt_' + f.k] || 0), 0);
+    return { ...f, users: users.length, N: pool.length, days, acts, made };
   }).sort((a, b) => (a.N ? a.users / a.N : 1) - (b.N ? b.users / b.N : 1) || a.l.localeCompare(b.l, 'uk'));
   const byTeacher = teachers.map(t => {
     const used = usedSet(merged[t.uid]);
@@ -218,11 +248,13 @@ window.openUsageReport = async function(ymArg){
   box.innerHTML = '<p class="empty-msg is-loading">Рахуємо...</p>';
   pruneUsage();
   try{
-    const [usersSnap, useSnap, auSnap, ctSnap] = await Promise.all([
+    const val = p => get(child(ref(db), p)).then(x => x && x.exists() ? x.val() : null).catch(() => null);
+    const [usersSnap, useSnap, auSnap, ctSnap, authors, commentMeta, stickers] = await Promise.all([
       getUsersSnap(),
       get(child(ref(db), `usage/${ym}`)).catch(() => null),
       get(child(ref(db), `audit_log/${ym}`)).catch(() => null),
-      get(child(ref(db), 'class_teachers')).catch(() => null)
+      get(child(ref(db), 'class_teachers')).catch(() => null),
+      val('authors'), val('comment_meta'), val('stickers')
     ]);
     // Класні керівники — за поштою з class_teachers/{клас}.teacherEmail
     const heads = new Set(Object.values(ctSnap && ctSnap.exists() ? ctSnap.val() || {} : {})
@@ -232,7 +264,12 @@ window.openUsageReport = async function(ymArg){
       uid, name: [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email || uid,
       head: heads.has(String(u.email || '').toLowerCase()) }));
     const audit = auSnap && auSnap.exists() ? Object.values(auSnap.val() || {}) : [];
-    const rep = buildUsageReport(teachers, mergeUse(useSnap && useSnap.exists() ? useSnap.val() : {}, audit));
+    const views = useSnap && useSnap.exists() ? useSnap.val() || {} : {};
+    const merged = addFacts(mergeUse(views, audit), factsFromData({ authors, commentMeta, stickers }, ym));
+    const rep = buildUsageReport(teachers, merged);
+    // Скількох учителів облік відкриттів узагалі «бачив» цього місяця —
+    // якщо нуль, сам облік не пише (правила бази чи стара версія порталу)
+    rep.viewed = teachers.filter(t => views[t.uid] && Object.keys(views[t.uid]).length).length;
     box.innerHTML = renderUsage(rep, ym);
   }catch(e){
     box.innerHTML = `<p class="empty-msg" style="color:var(--danger);">Не вдалося зібрати звіт: ${escHtml(e.message)}</p>`;
@@ -244,10 +281,15 @@ function renderUsage(rep, ym){
   const early = ym <= USAGE_SINCE.slice(0, 7);
   let h = `<p class="us-sum"><b>${rep.active}</b> з ${rep.N} учителів користувалися порталом за ${escHtml(ymLabel(ym))}.</p>`;
   if(early) h += `<p class="us-note">ℹ️ Відкриття функцій рахуються з ${USAGE_SINCE.split('-').reverse().join('.')}. Раніше видно лише дії з журналу дій (оцінки, ДЗ, відвідуваність, коментарі, планування) — тож решта функцій за цей період може показувати нуль.</p>`;
+  if(!early){
+    h += rep.viewed
+      ? `<p class="us-note">👁 Відкриття кнопок і вкладок цього місяця записані для <b>${rep.viewed}</b> з ${rep.N} учителів. ✍️ Дії й створене (ДЗ, коментарі, наліпки, оцінки) — з самих даних і журналу дій.</p>`
+      : `<p class="us-note us-warn">⚠️ Цього місяця не записано жодного відкриття кнопок чи вкладок — облік відкриттів, схоже, не працює (не опубліковані правила бази чи в учителів стара версія порталу). Цифри нижче — лише з даних і журналу дій.</p>`;
+  }
   h += '<h4 class="us-h">Функції — від найменш уживаних</h4><ul class="us-feat">';
   rep.byFeature.forEach(f => {
     const pct = f.N ? Math.round(f.users / f.N * 100) : 0;
-    const extra = [f.ct ? 'лише класні керівники' : '', f.days ? `днів: ${f.days}` : '', f.acts ? `дій: ${f.acts}` : ''].filter(Boolean).join(' · ');
+    const extra = [f.ct ? 'лише класні керівники' : '', f.days ? `відкривали днів: ${f.days}` : '', f.made ? `днів зі створеним: ${f.made}` : '', f.acts ? `дій: ${f.acts}` : ''].filter(Boolean).join(' · ');
     h += `<li class="${f.users || !f.N ? '' : 'us-zero'}"><span class="us-l">${escHtml(f.l)}</span>`
       + `<span class="us-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`
       + `<span class="us-n">${!f.N ? '—' : f.users ? `${f.users} з ${f.N}` : 'ніхто'}</span>`
