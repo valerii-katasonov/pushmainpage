@@ -994,10 +994,10 @@ async function admClick(e){
   }
   if(a === 'bn-csv'){
     const D = advDay(nowMs(), st.y);
-    const rows = [['Дата', 'Сюрприз', 'Клас', 'Учень', 'Що отримує', 'Змінено вручну', 'Вручено']];
+    const rows = [['Дата', 'Сюрприз', 'Клас', 'Учень', 'Що отримує', 'Вручено']];
     for(const b of bonusList(st.cfg).filter(x => x.n <= Math.min(D, DOORS)))
       for(const c of bonusReport(st.students, st.opens, st.bonusGiven, b, st.y, st.bonusPicks))
-        for(const r of c.rows) rows.push([`${b.n}.12.${st.y}`, b.name, clsLabel(c.cls), r.name, r.pick, r.edited ? `так (випало: ${r.auto})` : '', r.given ? 'так' : 'ні']);
+        for(const r of c.rows) rows.push([`${b.n}.12.${st.y}`, b.name, clsLabel(c.cls), r.name, r.pick, r.given ? 'так' : 'ні']);
     const cell = v => { const t = String(v); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
     const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `advent-${st.y}-syurpryzy.csv`;
