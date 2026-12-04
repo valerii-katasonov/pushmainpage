@@ -603,13 +603,21 @@ async function admLoad(){
 // хто відкрив віконце N (у свій день або наздогнавши наступного).
 export function bonusList(cfg){
   return Object.entries((cfg && cfg.bonus) || {})
-    .map(([k, v]) => ({ n: Number(String(k).slice(1)), name: String((v && v.name) || ''), note: String((v && v.note) || ''), opts: splitOpts(v && v.opts) }))
+    .map(([k, v]) => bonusNorm(Number(String(k).slice(1)), String((v && v.name) || ''), String((v && v.note) || ''), splitOpts(v && v.opts)))
     .filter(b => b.n >= 1 && b.n <= DOORS && b.name)
     .sort((a, b) => a.n - b.n)
     // k — порядковий номер серед сюрпризів із варіантами (для чергування)
     .map((b, i, all) => ({ ...b, k: all.slice(0, i).filter(x => x.opts.length).length }));
 }
 export const bonusOf = (cfg, n) => bonusList(cfg).find(b => b.n === n) || null;
+// Варіанти вписали прямо в назву («Місце мрії / +3 бали / Таємна пошта») — теж розуміємо
+function bonusNorm(n, name, note, opts){
+  if(!opts.length && /[\/|]/.test(name)){
+    const fromName = splitOpts(name);
+    if(fromName.length >= 2) return { n, name: 'Сюрприз від школи', note, opts: fromName };
+  }
+  return { n, name, note, opts };
+}
 // Варіанти: opts = "Місце мрії|+3 бали|Таємна пошта" (у полі — через / ; або |; кома — частина назви)
 export const splitOpts = v => String(v || '').split(/[|\/;\n]/).map(x => x.trim()).filter(Boolean).slice(0, 6);
 // Кожній дитині — свій варіант: випадковий старт (FNV-1a від року й учня), далі по колу.
@@ -627,6 +635,15 @@ export function bonusWinners(list, opens, n){
     .filter(([sid]) => opens && opens[sid] && typeof opens[sid]['d' + n] === 'number')
     .map(([sid, nm]) => ({ sid, name: String(nm || sid) }))
     .sort((a, b) => a.name.localeCompare(b.name, 'uk'));
+}
+// 🎁 Хто що отримав за сюрпризом — по класах (директор; чиста функція)
+export function bonusReport(students, opens, given, b, y){
+  const byNum = (a, c) => parseInt(String(a).slice(6)) - parseInt(String(c).slice(6));
+  return Object.keys(opens || {}).sort(byNum).map(cls => {
+    const rows = bonusWinners((students || {})[cls] || {}, opens[cls], b.n).map(r => ({ ...r,
+      pick: bonusPick(b, y, r.sid), given: !!(given && given[cls] && given[cls][r.sid] && given[cls][r.sid]['d' + b.n]) }));
+    return { cls, rows, done: rows.filter(r => r.given).length };
+  }).filter(c => c.rows.length);
 }
 // П'ятниці грудня (1–21) — підказка директору
 export function fridaysOf(year){
@@ -715,7 +732,28 @@ function bonusAdmHtml(st){
       <button type="button" class="del" data-a="bn-del" aria-label="Прибрати сюрприз ${b.n} грудня">✕</button></div>`).join('')}</div>`
     : `<p class="adv-adm-note">Сюрпризів ще немає.</p>`}
     <div class="adv-adm-tools"><button type="button" class="ui-btn ui-btn-2" data-a="bn-add">+ Сюрприз</button>
-      ${!list.length && fr.length ? `<button type="button" class="ui-btn ui-btn-2" data-a="bn-fridays">Щоп'ятниці: ${fr.join(', ')} грудня</button>` : ''}</div>`;
+      ${!list.length && fr.length ? `<button type="button" class="ui-btn ui-btn-2" data-a="bn-fridays">Щоп'ятниці: ${fr.join(', ')} грудня</button>` : ''}</div>
+    ${bonusWhoHtml(st)}`;
+}
+// 👀 Директор: поіменно — хто відкрив віконце із сюрпризом, що випало, чи вручено.
+// Галочку може поставити й директор (правила бази це дозволяють) — напр.,
+// коли класного керівника немає й вручала адміністрація.
+function bonusWhoHtml(st){
+  const D = advDay(nowMs(), st.y);
+  const past = bonusList(st.cfg).filter(b => b.n <= Math.min(D, DOORS)).reverse();
+  if(!past.length) return '';
+  const blocks = past.map((b, i) => {
+    const rep = bonusReport(st.students, st.opens, st.bonusGiven, b, st.y);
+    const got = rep.reduce((x, c) => x + c.rows.length, 0), done = rep.reduce((x, c) => x + c.done, 0);
+    return `<details class="adv-pg adv-bnw"${i === 0 ? ' open' : ''}><summary><b>🎁 ${b.n} грудня · ${escHtml(b.opts.length ? b.opts.join(' / ') : b.name)}</b><span data-bnw-sum="${b.n}">вручено ${done} із ${got}</span></summary>
+      <div class="adv-pg-rows">${rep.length ? rep.map(c => `<div class="adv-bnw-cls"><div class="adv-bnw-ch"><b>${escHtml(clsLabel(c.cls))}</b><span data-bnw-cls="${b.n}|${escHtml(c.cls)}">вручено ${c.done} із ${c.rows.length}</span></div>
+        ${c.rows.map(r => `<label class="adv-tc-row${r.given ? ' done' : ''}"><input type="checkbox" ${r.given ? 'checked' : ''} data-a="bnw" data-cls="${escHtml(c.cls)}" data-sid="${escHtml(r.sid)}" data-n="${b.n}">
+          <span><b data-no-i18n>${escHtml(r.name)}</b>${b.opts.length ? `<small>${escHtml(r.pick)}</small>` : ''}</span><em>${r.given ? '✓ вручено' : 'ще ні'}</em></label>`).join('')}</div>`).join('')
+        : '<p class="adv-adm-note">Віконце цього дня ще ніхто не відкрив.</p>'}</div></details>`;
+  }).join('');
+  return `<div class="adv-bnw-wrap${st.bnwLeft ? ' only-left' : ''}"><div class="adv-bnw-h"><h5>👀 Хто що отримав</h5>
+      <label class="adv-bnw-f"><input type="checkbox" data-a="bnw-left"${st.bnwLeft ? ' checked' : ''}> лише не вручені</label>
+      <button type="button" class="ui-btn ui-btn-2" data-a="bn-csv">⬇️ CSV</button></div>${blocks}</div>`;
 }
 function admHtml(st){
   const { cfg, y } = st, on = isOn(cfg);
@@ -799,6 +837,24 @@ async function saveCfg(patch){
 async function admChange(e){
   const st = adm; if(!st) return;
   const t = e.target;
+  if(t.dataset.a === 'bnw-left'){ st.bnwLeft = t.checked; t.closest('.adv-bnw-wrap')?.classList.toggle('only-left', t.checked); return; }
+  if(t.dataset.a === 'bnw'){
+    const { cls, sid, n } = t.dataset, on = t.checked;
+    t.disabled = true;
+    try{
+      await set(ref(db, `advent/${st.y}/bonus_given/${cls}/${sid}/d${n}`), on ? true : null);
+      const g = st.bonusGiven, k = 'd' + n;
+      ((g[cls] = g[cls] || {})[sid] = g[cls][sid] || {});
+      if(on) g[cls][sid][k] = true; else delete g[cls][sid][k];
+      const row = t.closest('.adv-tc-row'); row.classList.toggle('done', on); row.querySelector('em').textContent = on ? '✓ вручено' : 'ще ні';
+      const b = bonusOf(st.cfg, Number(n)), rep = bonusReport(st.students, st.opens, g, b, st.y);
+      const c = rep.find(x => x.cls === cls), box = st.ov;
+      const cs = box.querySelector(`[data-bnw-cls="${n}|${cls}"]`); if(cs && c) cs.textContent = `вручено ${c.done} із ${c.rows.length}`;
+      const ss = box.querySelector(`[data-bnw-sum="${n}"]`); if(ss) ss.textContent = `вручено ${rep.reduce((x, y2) => x + y2.done, 0)} із ${rep.reduce((x, y2) => x + y2.rows.length, 0)}`;
+    }catch(err){ t.checked = !on; showToast('Не вдалося зберегти: ' + (err.message || '')); }
+    t.disabled = false;
+    return;
+  }
   try{
     if(t.dataset.a === 'enabled'){
       const Dn = advDay(nowMs(), st.y);
@@ -890,6 +946,19 @@ async function admClick(e){
     if(!confirm(`Видалити приз «${st.prizes[id]?.name || ''}»? Уже розіграні не зміняться.`)) return;
     try{ await set(ref(db, `advent_prizes/${id}`), null); admLoad(); }
     catch(err){ showToast('Не вдалося видалити: ' + (err.message || '')); }
+    return;
+  }
+  if(a === 'bn-csv'){
+    const D = advDay(nowMs(), st.y);
+    const rows = [['Дата', 'Сюрприз', 'Клас', 'Учень', 'Що випало', 'Вручено']];
+    for(const b of bonusList(st.cfg).filter(x => x.n <= Math.min(D, DOORS)))
+      for(const c of bonusReport(st.students, st.opens, st.bonusGiven, b, st.y))
+        for(const r of c.rows) rows.push([`${b.n}.12.${st.y}`, b.name, clsLabel(c.cls), r.name, r.pick, r.given ? 'так' : 'ні']);
+    const cell = v => { const t = String(v); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = `advent-${st.y}-syurpryzy.csv`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
     return;
   }
   if(a === 'pg-csv'){
