@@ -51,7 +51,7 @@ export const FEATURES = [
   { k:'alt',       l:'🔁 Чергування уроків',        fn:['openAltCard','setAltGroup','goAltCard'], au:[] },
   { k:'chour',     l:'🕘 Класна година',            fn:['openClassHourCard','saveClassHour'],    au:[], ct:true },
   { k:'broadcast', l:'✉️ Повідомлення класу',       fn:['openClassBroadcast','sendClassBroadcast'], au:['broadcast'] },
-  { k:'chat',      l:'💬 Чат',                      fn:['openChatModal','openChatPicker'],       au:['chat'] },
+  { k:'chat',      l:'💬 Чат',                      fn:['openChatModal','openChatPicker','sendInboxMessage'], au:['chat'] },
   { k:'retake',    l:'🔄 Перездачі',                fn:['openRetakeRequestsModal'],              au:[] },
   { k:'consult',   l:'🗓 Консультації',             fn:['openConsultTeacher'],                   au:[] },
   { k:'trainers',  l:'🎯 Тренажери',                fn:['openTrainers'],                         au:[] },
@@ -61,6 +61,19 @@ export const FEATURES = [
   { k:'meals',     l:'🍽️ Їжа',         tab:'meals', fn:['renderStaffMeals'],                     au:['staff_meal'] },
   { k:'search',    l:'🔎 Пошук',                    fn:['openSearch'],                           au:[] },
 ];
+// Що рахуємо з самих даних (хто автор) — див. factsFromData
+export const DATA_FEATURES = ['hw', 'comment', 'sticker'];
+// Наскільки можна вірити цифрі: 'data' — з того, що вчитель створив;
+// 'audit' — із журналу дій; 'view' — лише з відкриттів кнопок
+export const sourceOf = f => DATA_FEATURES.includes(f.k) ? 'data' : (f.au && f.au.length ? 'audit' : 'view');
+// Функції, які відкривають НЕ лише кнопкою з onclick: зі сповіщення, з
+// банера «Нове повідомлення», з меню «Ще», з іншого вікна. Їх рахуємо в
+// момент самого відкриття — інакше чат, відкритий із push, був би «ніхто».
+// Лише ті, що їх викликає людина; автоматичні (перемальовки) — не тут.
+export const WRAP_FNS = ['openChatModal', 'openChatPicker', 'sendInboxMessage', 'openRetakeRequestsModal', 'openConsultTeacher',
+  'openExamsCalendar', 'openQuickJournal', 'openJournalModal', 'openClassBroadcast', 'openTrainers', 'openHwDoneView',
+  'openCommentsView', 'openStickerBatch', 'openStickerStatsModal', 'openClassStats', 'openClassCards', 'openNewsComposer',
+  'generateHomeworkAI', 'openHwCopy', 'openVisualMatrixModal', 'printClassSchedule', 'openSearch', 'openGroupGrades'];
 const BY_FN = {}, BY_TAB = {}, BY_AU = {};
 FEATURES.forEach(f => {
   (f.fn || []).forEach(n => { BY_FN[n] = f.k; });
@@ -113,8 +126,23 @@ export function trackUse(k){
 }
 window.trackUse = trackUse;
 
+// Обгортка самої функції: рахує, хоч би звідки її викликали. Модулі можуть
+// перевизначити window.* пізніше — тому перевіряємо ще кілька разів.
+export function wrapTracked(win = (typeof window !== 'undefined' ? window : null)){
+  if(!win) return 0;
+  let n = 0;
+  for(const name of WRAP_FNS){
+    const fn = win[name], k = BY_FN[name];
+    if(typeof fn !== 'function' || fn.__usage || !k) continue;
+    const w = function(...a){ try{ trackUse(k); }catch(e){} return fn.apply(this, a); };
+    w.__usage = true;
+    win[name] = w; n++;
+  }
+  return n;
+}
 function boot(){
   if(typeof document === 'undefined') return;
+  [0, 1500, 5000, 15000].forEach(ms => setTimeout(() => wrapTracked(), ms));
   document.addEventListener('click', e => {
     const t = e.target && e.target.closest ? e.target : null;
     if(!t) return;
@@ -199,7 +227,7 @@ export function buildUsageReport(teachers, merged){
     const days = pool.reduce((s, t) => s + ((merged[t.uid] || {})[f.k] || 0), 0);
     const acts = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_au_' + f.k] || 0), 0);
     const made = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_dt_' + f.k] || 0), 0);
-    return { ...f, users: users.length, N: pool.length, days, acts, made };
+    return { ...f, users: users.length, N: pool.length, days, acts, made, src: sourceOf(f) };
   }).sort((a, b) => (a.N ? a.users / a.N : 1) - (b.N ? b.users / b.N : 1) || a.l.localeCompare(b.l, 'uk'));
   const byTeacher = teachers.map(t => {
     const used = usedSet(merged[t.uid]);
@@ -287,19 +315,23 @@ function renderUsage(rep, ym){
       : `<p class="us-note us-warn">⚠️ Цього місяця не записано жодного відкриття кнопок чи вкладок — облік відкриттів, схоже, не працює (не опубліковані правила бази чи в учителів стара версія порталу). Цифри нижче — лише з даних і журналу дій.</p>`;
   }
   h += '<h4 class="us-h">Функції — від найменш уживаних</h4><ul class="us-feat">';
+  h += `<p class="us-note us-legend"><span class="us-src data">дані</span> — з того, що вчитель створив (найточніше) · <span class="us-src audit">журнал</span> — із журналу дій · <span class="us-src view">відкриття</span> — лише з відкриттів кнопок${rep.viewed ? '' : ': зараз не пишуться, тож тут «немає даних», а не «ніхто»'}.</p>`;
   rep.byFeature.forEach(f => {
     const pct = f.N ? Math.round(f.users / f.N * 100) : 0;
+    // Відкриття не пишуться взагалі — для функцій, які видно лише з них,
+    // «ніхто» було б неправдою: ми просто не знаємо
+    const unknown = !f.users && f.src === 'view' && !rep.viewed && !early;
     const extra = [f.ct ? 'лише класні керівники' : '', f.days ? `відкривали днів: ${f.days}` : '', f.made ? `днів зі створеним: ${f.made}` : '', f.acts ? `дій: ${f.acts}` : ''].filter(Boolean).join(' · ');
-    h += `<li class="${f.users || !f.N ? '' : 'us-zero'}"><span class="us-l">${escHtml(f.l)}</span>`
+    h += `<li class="${f.users || !f.N ? '' : unknown ? 'us-unk' : 'us-zero'}"><span class="us-l">${escHtml(f.l)} <span class="us-src ${f.src}">${{ data: 'дані', audit: 'журнал', view: 'відкриття' }[f.src]}</span></span>`
       + `<span class="us-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`
-      + `<span class="us-n">${!f.N ? '—' : f.users ? `${f.users} з ${f.N}` : 'ніхто'}</span>`
+      + `<span class="us-n">${!f.N ? '—' : f.users ? `${f.users} з ${f.N}` : unknown ? 'немає даних' : 'ніхто'}</span>`
       + (extra ? `<small class="us-x">${escHtml(extra)}</small>` : '') + '</li>';
   });
   h += '</ul><h4 class="us-h">Учителі — чим не користуються</h4><ul class="us-tch">';
   rep.byTeacher.forEach(t => {
     h += `<li><details><summary><span class="us-l">${escHtml(t.name)}</span><span class="us-n">${t.used.length} з ${t.total}</span></summary>`
       + (t.used.length
-        ? `<p class="us-chips-h">Не користується:</p><div class="us-chips">${t.unused.map(f => `<span>${escHtml(f.l)}</span>`).join('')}</div>`
+        ? `<p class="us-chips-h">Не користується${rep.viewed || early ? '' : ' (за даними й журналом; відкриття не пишуться)'}:</p><div class="us-chips">${t.unused.filter(f => rep.viewed || early || sourceOf(f) !== 'view').map(f => `<span>${escHtml(f.l)}</span>`).join('')}</div>`
         : `<p class="us-chips-h">Цього місяця жодної функції не відкривав(-ла).</p>`)
       + '</details></li>';
   });
