@@ -3580,6 +3580,37 @@
 .curr-warn.curr-replace small{color:var(--ink-3);}
 .curr-warn.danger{color:var(--danger);background:var(--danger-soft);border-color:var(--danger-line);}
 .curr-subj-fix{width:100%;margin:4px 0 8px 0;font-size:.84rem;}
+/* 📅 Контрольні по класах (exams-overview.js) */
+.xo{max-width:720px!important;text-align:left!important;}
+.xo-h{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.xo-h h3{margin:0;}
+.xo-x{width:40px;height:40px;margin:0;padding:0;border:none;border-radius:20px;background:var(--surface-2);color:var(--ink);font-weight:900;cursor:pointer;}
+.xo-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 6px;}
+.xo-bar select{width:auto;margin:0 0 0 auto;}
+.xo-mon{display:flex;align-items:center;gap:6px;}
+.xo-mon b{min-width:120px;text-align:center;}
+.xo-mon button{width:36px;height:36px;margin:0;padding:0;border-radius:18px;border:1px solid var(--line);background:var(--surface);color:var(--brand-deep);font-size:1.2rem;font-weight:900;cursor:pointer;}
+.xo-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0;}
+.xo-chip{width:auto;margin:0;min-height:32px;padding:3px 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font-size:.8rem;font-weight:700;cursor:pointer;}
+.xo-chip b{color:var(--brand-deep);margin-left:2px;}
+.xo-chip.on{background:var(--brand-ink);border-color:var(--brand-ink);color:var(--on-fill);}
+.xo-chip.on b{color:var(--on-fill);}
+.xo-none{font-size:.82rem;color:var(--ink-3);}
+.xo-sum{font-size:.85rem;margin:6px 0;}
+.xo-w{color:var(--warn);font-weight:800;}
+.xo-week h4{margin:14px 0 6px;font-size:.78rem;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);}
+.xo-day{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--line-soft);border-radius:10px;background:var(--surface);margin-bottom:5px;}
+.xo-day.today{border-color:var(--brand);box-shadow:inset 3px 0 0 var(--brand);}
+.xo-dl{flex:0 0 46px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px solid var(--line-soft);padding-right:8px;}
+.xo-dl b{font-size:.78rem;color:var(--brand-deep);}
+.xo-dl span{font-size:.82rem;font-weight:800;}
+.xo-day ul{list-style:none;margin:0;padding:0;flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;}
+.xo-day li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:.86rem;}
+.xo-day li small{color:var(--ink-3);font-size:.74rem;}
+.xo-cls{display:inline-block;min-width:44px;padding:0 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand-deep);font-weight:800;font-size:.74rem;text-align:center;}
+.xo-day li i{font-style:normal;font-size:.7rem;font-weight:800;padding:0 7px;border-radius:999px;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line);}
+.xo-day li i.soft{background:var(--surface-2);color:var(--ink-2);border-color:var(--line);}
+.xo-note{font-size:.75rem;color:var(--ink-3);margin-top:12px;}
 /* 📊 Використання порталу (usage.js) */
 .us-note.us-warn{color:var(--warn);background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:8px;padding:7px 10px;}
 .us-sum{margin:6px 0 4px;font-size:.95rem;}
@@ -5854,6 +5885,7 @@ body.pt-open{overflow:hidden;}
         <button onclick="openChatModal('director')" data-chatbtn="1" class="qa-btn"><span class="qa-ic" aria-hidden="true">✉️</span><span class="qa-l">Чат з батьками</span></button>
         <button onclick="openIdeaInbox()" class="qa-btn ib-qa"><span class="qa-ic" aria-hidden="true">💡</span><span class="qa-l">Банк ідей</span><span class="ib-badge" hidden></span></button>
         <button onclick="openHwClasses()" class="qa-btn"><span class="qa-ic" aria-hidden="true">📚</span><span class="qa-l">ДЗ класу</span></button>
+        <button type="button" onclick="openExamsOverview()" class="qa-btn"><span class="qa-ic" aria-hidden="true">📅</span><span class="qa-l">Контрольні по класах</span></button>
         <button onclick="openAppReach()" class="qa-btn"><span class="qa-ic" aria-hidden="true">📱</span><span class="qa-l">Хто зі сповіщеннями</span></button>
         <button onclick="openStaffBirthdays()" class="qa-btn"><span class="qa-ic" aria-hidden="true">🎂</span><span class="qa-l">Дні народження колег</span></button>
         <button type="button" onclick="openAdventDemo()" class="qa-btn"><span class="qa-ic" aria-hidden="true">🎄</span><span class="qa-l">Адвент: показати, як бачать діти</span></button>
@@ -8241,6 +8273,7 @@ document.addEventListener('DOMContentLoaded', function(){
 <script type="module" src="role-blocks.js"></script>
 <script type="module" src="teacher-control.js"></script>
 <script type="module" src="usage.js"></script>
+<script type="module" src="exams-overview.js"></script>
 <script type="module" src="family-week.js"></script>
 <script type="module" src="talk-requests.js"></script>
 <script type="module" src="trainers.js"></script>
