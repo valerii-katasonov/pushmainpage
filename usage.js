@@ -1,0 +1,265 @@
+// ═══════════════════════════════════════════════════════════
+// usage.js — «📊 Використання порталу»: чим учителі користуються, а чим ні.
+//
+// НАВІЩО. Функцій у кабінеті вчителя десятки, і без цифр не видно, що
+// прижилося, що варто пояснити на нараді, а що — спростити чи прибрати.
+//
+// ЩО РАХУЄМО (лише факт «користувався функцією цього дня», без змісту):
+//   usage/{РРРР-ММ}/{uid}/{функція} = кількість днів, коли нею користувалися.
+//   Один запис на функцію на день на пристрої — не кожен клік: так і база
+//   не росте, і цифра чесна («днів користування»), а не «скільки разів
+//   натискав». Рахуємо лише ролі вчителів.
+//
+// ЯК ЛОВИМО. Один слухач кліків на документі: беремо назву функції з
+// onclick кнопки (openQuickJournal(...) → «Швидкий журнал»). Нічого не
+// обгортаємо — модулі можуть перевизначати window.* коли завгодно, а
+// атрибут onclick лишається тим самим. Плюс розгортання карток (ontoggle)
+// і рядки списку класу (вони без onclick).
+//
+// ІСТОРІЯ ДО ЗАПУСКУ. Дії, що вже пишуться в audit_log (оцінки, ДЗ,
+// відвідуваність, коментарі…), звіт підтягує й за минулі місяці.
+// Відкриття екранів рахуються з 15.11.2026.
+//
+// БАЧИТЬ лише адміністрація (правила: usage → ADMIN). Учитель пише тільки
+// у свою гілку. Зберігається 1 рік — старіші місяці стирає звіт директора.
+// Учителів повідомлено через privacy.pdf (Доповнення від 16.11.2026).
+// ═══════════════════════════════════════════════════════════
+import { ref, get, child, update, increment, query, orderByKey, endBefore } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+import { db, auth, currentUserData, isTeacherRole, getUserRoles, TEACHER_ROLES, localDateString,
+         getUsersSnap, escHtml, showToast } from './common.js';
+
+export const USAGE_SINCE = '2026-11-15';
+
+// Каталог функцій учителя. fn — назви з onclick; tab — вкладка;
+// au — дії з audit_log, що теж означають «користувався».
+export const FEATURES = [
+  { k:'qj',        l:'⚡ Швидкий журнал',          fn:['openQuickJournal','saveQuickJournal'], au:['quick_journal'] },
+  { k:'work',      l:'📝 Оцінки за роботу',        fn:['openGroupGrades'],           au:['group_grades'] },
+  { k:'journal',   l:'📖 Журнал',                   fn:['openJournalModal','openJournalForGrading','openSemesterGrades','saveSemesterGrades'], au:['grade_set','grade_del','semester_grade'] },
+  { k:'att',       l:'🚨 Відвідуваність',           fn:['teacherMarkAbsent','setAttDate'],       au:['attendance','attendance_clear'] },
+  { k:'topic',     l:'✏️ Тема уроку',               fn:['saveLessonTopic'],                      au:[] },
+  { k:'hw',        l:'📚 Домашнє завдання',         fn:['saveHomework','hwdSave','doHwCopy','openHwCopy'], au:['homework'] },
+  { k:'ai_hw',     l:'✨ ДЗ із ШІ',                 fn:['generateHomeworkAI'],                   au:[] },
+  { k:'hw_done',   l:'📥 Здані роботи',             fn:['openHwDoneView'],                       au:[] },
+  { k:'comment',   l:'💬 Коментарі учням',          fn:['saveComment','openCommentsView'],       au:['comment'] },
+  { k:'sticker',   l:'🌟 Наліпки',                  fn:['giveStickerToStudent','openStickerBatch','openStickerStatsModal'], au:['sticker_remove'] },
+  { k:'behavior',  l:'🤝 Поведінка',                fn:['saveBehaviorGrade'],                    au:[] },
+  { k:'student',   l:'👤 Картка учня',              fn:['openStudentSheet','tsOpen360','openStudent360','openClassCards'], au:['card_edit'] },
+  { k:'stats',     l:'📈 Статистика класу',         fn:['openClassStats'],                       au:[], ct:true },
+  { k:'exams',     l:'📅 Контрольні',               fn:['openExamsCalendar'],                    au:[] },
+  { k:'plan',      l:'📋 Календарне планування',    fn:['saveCurriculumToDb'],                   au:['curriculum','curriculum_alias','curriculum_bind','curriculum_drop'] },
+  { k:'alt',       l:'🔁 Чергування уроків',        fn:['openAltCard','setAltGroup','goAltCard'], au:[] },
+  { k:'chour',     l:'🕘 Класна година',            fn:['openClassHourCard','saveClassHour'],    au:[], ct:true },
+  { k:'broadcast', l:'✉️ Повідомлення класу',       fn:['openClassBroadcast','sendClassBroadcast'], au:['broadcast'] },
+  { k:'chat',      l:'💬 Чат',                      fn:['openChatModal','openChatPicker'],       au:['chat'] },
+  { k:'retake',    l:'🔄 Перездачі',                fn:['openRetakeRequestsModal'],              au:[] },
+  { k:'consult',   l:'🗓 Консультації',             fn:['openConsultTeacher'],                   au:[] },
+  { k:'trainers',  l:'🎯 Тренажери',                fn:['openTrainers'],                         au:[] },
+  { k:'textbook',  l:'📗 Підручники',               fn:['saveTextbook'],                         au:[] },
+  { k:'news',      l:'📰 Новини',      tab:'news',  fn:['openNewsComposer'],                     au:['announcement'] },
+  { k:'sched',     l:'🗓️ Розклад',     tab:'sched', fn:['printClassSchedule','openVisualMatrixModal'], au:[] },
+  { k:'meals',     l:'🍽️ Їжа',         tab:'meals', fn:['renderStaffMeals'],                     au:['staff_meal'] },
+  { k:'search',    l:'🔎 Пошук',                    fn:['openSearch'],                           au:[] },
+];
+const BY_FN = {}, BY_TAB = {}, BY_AU = {};
+FEATURES.forEach(f => {
+  (f.fn || []).forEach(n => { BY_FN[n] = f.k; });
+  if(f.tab) BY_TAB[f.tab] = f.k;
+  (f.au || []).forEach(a => { BY_AU[a] = f.k; });
+});
+
+// onclick="switchTab('teacher-screen','news',this);renderStaffMeals()" → ['news'-функція, 'meals'…]
+export function featuresFromHandler(code){
+  const out = new Set();
+  String(code || '').split(';').forEach(part => {
+    const m = /^\s*(?:window\.)?([A-Za-z_$][\w$]*)\s*\(([^)]*)/.exec(part);
+    if(!m) return;
+    // Перемикач «Урок / Робота» у швидкому журналі: «Робота» — це оцінки за
+    // роботу, а повернення в «Урок» нічого нового не відкриває
+    if(m[1] === 'qjSwitch'){ if(/'work'|"work"/.test(m[2])) out.add('work'); return; }
+    if(m[1] === 'switchTab' || m[1] === 'openTabByKey'){
+      const args = [...m[2].matchAll(/'([^']*)'|"([^"]*)"/g)].map(a => a[1] ?? a[2]);
+      if(args[0] === 'teacher-screen' && BY_TAB[args[1]]) out.add(BY_TAB[args[1]]);
+      return;
+    }
+    if(BY_FN[m[1]]) out.add(BY_FN[m[1]]);
+  });
+  return [...out];
+}
+
+// ── Запис ───────────────────────────────────────────────────────
+const SEEN_KEY = 'push_use_seen';
+// Пам'ять сесії — основна (працює й там, де localStorage закритий:
+// приватне вікно), localStorage — щоб не рахувати двічі після перезаходу.
+let memSeen = null;
+function seenToday(){
+  if(memSeen && memSeen.d === localDateString) return memSeen;
+  let v = null;
+  try{ v = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); }catch(e){}
+  memSeen = (v && v.d === localDateString && Array.isArray(v.k)) ? v : { d: localDateString, k: [] };
+  return memSeen;
+}
+export function trackUse(k){
+  const u = currentUserData, uid = auth && auth.currentUser && auth.currentUser.uid;
+  if(!k || !u || !uid || !isTeacherRole(u.role)) return false;
+  const seen = seenToday();
+  if(seen.k.includes(k)) return false;
+  seen.k.push(k);
+  try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){}
+  update(ref(db), { [`usage/${localDateString.slice(0, 7)}/${uid}/${k}`]: increment(1) }).catch(() => {});
+  return true;
+}
+window.trackUse = trackUse;
+
+function boot(){
+  if(typeof document === 'undefined') return;
+  document.addEventListener('click', e => {
+    const t = e.target && e.target.closest ? e.target : null;
+    if(!t) return;
+    if(t.closest('#ts-list .ts-row')) trackUse('student');
+    const el = t.closest('[onclick]');
+    if(el) featuresFromHandler(el.getAttribute('onclick')).forEach(trackUse);
+  }, true);
+  // <details ontoggle="if(this.open)openAltCard()"> — toggle не спливає, але
+  // фаза перехоплення на документі його бачить
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if(d && d.open && d.getAttribute) featuresFromHandler((d.getAttribute('ontoggle') || '').replace(/^if\s*\(this\.open\)\s*/, '')).forEach(trackUse);
+  }, true);
+}
+boot();
+
+// ── Звіт для директора ─────────────────────────────────────────
+export function isTeacherUser(u){
+  if(!u) return false;
+  const roles = getUserRoles(u);
+  return roles.some(r => TEACHER_ROLES.includes(r));
+}
+// usage: {uid:{k:днів}}, audit: [{uid, action}] → {uid: {k: днів/дій}}
+export function mergeUse(usage, audit){
+  const out = {};
+  Object.entries(usage || {}).forEach(([uid, fs]) => {
+    Object.entries(fs || {}).forEach(([k, n]) => {
+      if(!(Number(n) > 0)) return;
+      (out[uid] = out[uid] || {})[k] = (out[uid][k] || 0) + Number(n);
+    });
+  });
+  (audit || []).forEach(r => {
+    const k = BY_AU[r && r.action];
+    if(!k || !r.uid) return;
+    const m = out[r.uid] = out[r.uid] || {};
+    m['_au_' + k] = (m['_au_' + k] || 0) + 1;      // окремо: дії журналу
+  });
+  return out;
+}
+export function usedSet(row){
+  const s = new Set();
+  Object.entries(row || {}).forEach(([k, n]) => { if(n > 0) s.add(k.replace(/^_au_/, '')); });
+  return s;
+}
+// teachers: [{uid, name, head}] → зведення по функціях і по людях.
+// Функції з ct:true (статистика класу, класна година) є лише в класного
+// керівника: решті вчителів їх не зараховуємо в «не користується», і в
+// цих функцій свій знаменник — скільки класних керівників.
+const fitFor = (f, t) => !f.ct || t.head;
+export function buildUsageReport(teachers, merged){
+  const N = teachers.length;
+  const byFeature = FEATURES.map(f => {
+    const pool = teachers.filter(t => fitFor(f, t));
+    const users = pool.filter(t => usedSet(merged[t.uid]).has(f.k));
+    const days = pool.reduce((s, t) => s + ((merged[t.uid] || {})[f.k] || 0), 0);
+    const acts = pool.reduce((s, t) => s + ((merged[t.uid] || {})['_au_' + f.k] || 0), 0);
+    return { ...f, users: users.length, N: pool.length, days, acts };
+  }).sort((a, b) => (a.N ? a.users / a.N : 1) - (b.N ? b.users / b.N : 1) || a.l.localeCompare(b.l, 'uk'));
+  const byTeacher = teachers.map(t => {
+    const used = usedSet(merged[t.uid]);
+    const mine = FEATURES.filter(f => fitFor(f, t));
+    return { ...t, total: mine.length, used: mine.filter(f => used.has(f.k)), unused: mine.filter(f => !used.has(f.k)) };
+  }).sort((a, b) => a.used.length / a.total - b.used.length / b.total || a.name.localeCompare(b.name, 'uk'));
+  return { N, active: byTeacher.filter(t => t.used.length).length, byFeature, byTeacher };
+}
+
+// СТРОК ЗБЕРІГАННЯ — 1 рік (так записано в privacy.pdf). Місяці, старші за
+// 12 повних місяців, стирає сам звіт директора — раз за сесію, мовчки.
+export function usageCutoff(today = localDateString){
+  const [y, m] = String(today).split('-').map(Number);
+  const d = new Date(y, m - 1 - 12, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+let pruned = false;
+export async function pruneUsage(){
+  if(pruned) return 0;
+  pruned = true;
+  try{
+    const snap = await get(query(child(ref(db), 'usage'), orderByKey(), endBefore(usageCutoff())));
+    // Фільтруємо й самі: якщо запит раптом поверне більше, ніж треба,
+    // поточні місяці не зітремо
+    const cut = usageCutoff();
+    const old = (snap && snap.exists() ? Object.keys(snap.val() || {}) : []).filter(ym => /^\d{4}-\d{2}$/.test(ym) && ym < cut);
+    if(!old.length) return 0;
+    await update(ref(db), Object.fromEntries(old.map(ym => [`usage/${ym}`, null])));
+    return old.length;
+  }catch(e){ pruned = false; return 0; }   // спробуємо наступного разу
+}
+
+function ymList(){
+  const [y, m] = localDateString.split('-').map(Number);
+  return [0, 1, 2].map(i => { const d = new Date(y, m - 1 - i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+}
+const MON = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
+const ymLabel = ym => `${MON[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
+
+window.openUsageReport = async function(ymArg){
+  const box = document.getElementById('usage-body');
+  const sel = document.getElementById('usage-month');
+  if(!box) return;
+  if(sel && !sel.options.length) sel.innerHTML = ymList().map(ym => `<option value="${ym}">${ymLabel(ym)}</option>`).join('');
+  const ym = (typeof ymArg === 'string' && ymArg) || (sel && sel.value) || localDateString.slice(0, 7);
+  box.innerHTML = '<p class="empty-msg is-loading">Рахуємо...</p>';
+  pruneUsage();
+  try{
+    const [usersSnap, useSnap, auSnap, ctSnap] = await Promise.all([
+      getUsersSnap(),
+      get(child(ref(db), `usage/${ym}`)).catch(() => null),
+      get(child(ref(db), `audit_log/${ym}`)).catch(() => null),
+      get(child(ref(db), 'class_teachers')).catch(() => null)
+    ]);
+    // Класні керівники — за поштою з class_teachers/{клас}.teacherEmail
+    const heads = new Set(Object.values(ctSnap && ctSnap.exists() ? ctSnap.val() || {} : {})
+      .map(v => String((v && v.teacherEmail) || '').toLowerCase()).filter(Boolean));
+    const users = usersSnap && usersSnap.exists() ? usersSnap.val() : {};
+    const teachers = Object.entries(users).filter(([, u]) => isTeacherUser(u)).map(([uid, u]) => ({
+      uid, name: [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email || uid,
+      head: heads.has(String(u.email || '').toLowerCase()) }));
+    const audit = auSnap && auSnap.exists() ? Object.values(auSnap.val() || {}) : [];
+    const rep = buildUsageReport(teachers, mergeUse(useSnap && useSnap.exists() ? useSnap.val() : {}, audit));
+    box.innerHTML = renderUsage(rep, ym);
+  }catch(e){
+    box.innerHTML = `<p class="empty-msg" style="color:var(--danger);">Не вдалося зібрати звіт: ${escHtml(e.message)}</p>`;
+  }
+};
+
+function renderUsage(rep, ym){
+  if(!rep.N) return '<p class="empty-msg">Учителів у порталі не знайдено.</p>';
+  const early = ym <= USAGE_SINCE.slice(0, 7);
+  let h = `<p class="us-sum"><b>${rep.active}</b> з ${rep.N} учителів користувалися порталом за ${escHtml(ymLabel(ym))}.</p>`;
+  if(early) h += `<p class="us-note">ℹ️ Відкриття функцій рахуються з ${USAGE_SINCE.split('-').reverse().join('.')}. Раніше видно лише дії з журналу дій (оцінки, ДЗ, відвідуваність, коментарі, планування) — тож решта функцій за цей період може показувати нуль.</p>`;
+  h += '<h4 class="us-h">Функції — від найменш уживаних</h4><ul class="us-feat">';
+  rep.byFeature.forEach(f => {
+    const pct = f.N ? Math.round(f.users / f.N * 100) : 0;
+    const extra = [f.ct ? 'лише класні керівники' : '', f.days ? `днів: ${f.days}` : '', f.acts ? `дій: ${f.acts}` : ''].filter(Boolean).join(' · ');
+    h += `<li class="${f.users || !f.N ? '' : 'us-zero'}"><span class="us-l">${escHtml(f.l)}</span>`
+      + `<span class="us-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`
+      + `<span class="us-n">${!f.N ? '—' : f.users ? `${f.users} з ${f.N}` : 'ніхто'}</span>`
+      + (extra ? `<small class="us-x">${escHtml(extra)}</small>` : '') + '</li>';
+  });
+  h += '</ul><h4 class="us-h">Учителі — чим не користуються</h4><ul class="us-tch">';
+  rep.byTeacher.forEach(t => {
+    h += `<li><details><summary><span class="us-l">${escHtml(t.name)}</span><span class="us-n">${t.used.length} з ${t.total}</span></summary>`
+      + (t.used.length
+        ? `<p class="us-chips-h">Не користується:</p><div class="us-chips">${t.unused.map(f => `<span>${escHtml(f.l)}</span>`).join('')}</div>`
+        : `<p class="us-chips-h">Цього місяця жодної функції не відкривав(-ла).</p>`)
+      + '</details></li>';
+  });
+  return h + '</ul>';
+}
