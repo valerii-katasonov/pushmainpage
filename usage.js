@@ -44,28 +44,30 @@ export const FEATURES = [
   { k:'comment',   l:'💬 Коментарі учням',          fn:['saveComment','openCommentsView'],       au:['comment'] },
   { k:'sticker',   l:'🌟 Наліпки',                  fn:['giveStickerToStudent','openStickerBatch','openStickerStatsModal'], au:['sticker_remove'] },
   { k:'behavior',  l:'🤝 Поведінка',                fn:['saveBehaviorGrade'],                    au:[] },
-  { k:'student',   l:'👤 Картка учня',              fn:['openStudentSheet','tsOpen360','openStudent360','openClassCards'], au:['card_edit'] },
+  { k:'student',   l:'👤 Картка учня',              fn:['openStudentSheet','tsOpen360','openStudent360','openClassCards'], au:['card_edit'], auPartial:true },
   { k:'stats',     l:'📈 Статистика класу',         fn:['openClassStats'],                       au:[], ct:true },
   { k:'exams',     l:'📅 Контрольні',               fn:['openExamsCalendar'],                    au:[] },
   { k:'plan',      l:'📋 Календарне планування',    fn:['saveCurriculumToDb'],                   au:['curriculum','curriculum_alias','curriculum_bind','curriculum_drop'] },
   { k:'alt',       l:'🔁 Чергування уроків',        fn:['openAltCard','setAltGroup','goAltCard'], au:[] },
   { k:'chour',     l:'🕘 Класна година',            fn:['openClassHourCard','saveClassHour'],    au:[], ct:true },
   { k:'broadcast', l:'✉️ Повідомлення класу',       fn:['openClassBroadcast','sendClassBroadcast'], au:['broadcast'] },
-  { k:'chat',      l:'💬 Чат',                      fn:['openChatModal','openChatPicker','sendInboxMessage'], au:['chat'] },
+  { k:'chat',      l:'💬 Чат',                      fn:['openChatModal','openChatPicker','sendInboxMessage'], au:['chat'], auPartial:true },
   { k:'retake',    l:'🔄 Перездачі',                fn:['openRetakeRequestsModal'],              au:[] },
   { k:'consult',   l:'🗓 Консультації',             fn:['openConsultTeacher'],                   au:[] },
   { k:'trainers',  l:'🎯 Тренажери',                fn:['openTrainers'],                         au:[] },
   { k:'textbook',  l:'📗 Підручники',               fn:['saveTextbook'],                         au:[] },
   { k:'news',      l:'📰 Новини',      tab:'news',  fn:['openNewsComposer'],                     au:['announcement'] },
   { k:'sched',     l:'🗓️ Розклад',     tab:'sched', fn:['printClassSchedule','openVisualMatrixModal'], au:[] },
-  { k:'meals',     l:'🍽️ Їжа',         tab:'meals', fn:['renderStaffMeals'],                     au:['staff_meal'] },
+  { k:'meals',     l:'🍽️ Їжа',         tab:'meals', fn:['renderStaffMeals'],                     au:['staff_meal'], auPartial:true },
   { k:'search',    l:'🔎 Пошук',                    fn:['openSearch'],                           au:[] },
 ];
 // Що рахуємо з самих даних (хто автор) — див. factsFromData
 export const DATA_FEATURES = ['hw', 'comment', 'sticker'];
 // Наскільки можна вірити цифрі: 'data' — з того, що вчитель створив;
 // 'audit' — із журналу дій; 'view' — лише з відкриттів кнопок
-export const sourceOf = f => DATA_FEATURES.includes(f.k) ? 'data' : (f.au && f.au.length ? 'audit' : 'view');
+// auPartial — журнал бачить лише рідкісну дію (чат: створення розмови, а не
+// листування; картка: лише зміну), а звичайне користування — тільки відкриття
+export const sourceOf = f => DATA_FEATURES.includes(f.k) ? 'data' : (f.au && f.au.length && !f.auPartial ? 'audit' : 'view');
 // Функції, які відкривають НЕ лише кнопкою з onclick: зі сповіщення, з
 // банера «Нове повідомлення», з меню «Ще», з іншого вікна. Їх рахуємо в
 // момент самого відкриття — інакше чат, відкритий із push, був би «ніхто».
@@ -298,12 +300,25 @@ window.openUsageReport = async function(ymArg){
     // Скількох учителів облік відкриттів узагалі «бачив» цього місяця —
     // якщо нуль, сам облік не пише (правила бази чи стара версія порталу)
     rep.viewed = teachers.filter(t => views[t.uid] && Object.keys(views[t.uid]).length).length;
+    if(!rep.viewed && ym === localDateString.slice(0, 7)) rep.probe = await probeWrite(ym);
     box.innerHTML = renderUsage(rep, ym);
   }catch(e){
     box.innerHTML = `<p class="empty-msg" style="color:var(--danger);">Не вдалося зібрати звіт: ${escHtml(e.message)}</p>`;
   }
 };
 
+// Чи приймає база записи обліку взагалі. Пробний лічильник у СВОЇЙ гілці
+// (правила дозволяють кожному писати лише свою) — і одразу прибираємо.
+// Так видно причину, а не гадаємо: правила чи стара сторінка в учителів.
+export async function probeWrite(ym){
+  const uid = auth && auth.currentUser && auth.currentUser.uid;
+  if(!uid) return '';
+  const p = `usage/${ym}/${uid}/probe`;
+  try{ await update(ref(db), { [p]: increment(1) }); }
+  catch(e){ return 'denied:' + (e && e.message || ''); }
+  try{ await update(ref(db), { [p]: null }); }catch(e){}
+  return 'ok';
+}
 function renderUsage(rep, ym){
   if(!rep.N) return '<p class="empty-msg">Учителів у порталі не знайдено.</p>';
   const early = ym <= USAGE_SINCE.slice(0, 7);
@@ -312,7 +327,9 @@ function renderUsage(rep, ym){
   if(!early){
     h += rep.viewed
       ? `<p class="us-note">👁 Відкриття кнопок і вкладок цього місяця записані для <b>${rep.viewed}</b> з ${rep.N} учителів. ✍️ Дії й створене (ДЗ, коментарі, наліпки, оцінки) — з самих даних і журналу дій.</p>`
-      : `<p class="us-note us-warn">⚠️ Цього місяця не записано жодного відкриття кнопок чи вкладок — облік відкриттів, схоже, не працює (не опубліковані правила бази чи в учителів стара версія порталу). Цифри нижче — лише з даних і журналу дій.</p>`;
+      : `<p class="us-note us-warn">⚠️ Цього місяця не записано жодного відкриття кнопок чи вкладок — облік відкриттів, схоже, не працює. Цифри нижче — лише з даних і журналу дій.${
+          String(rep.probe || '').startsWith('denied') ? '<br><b>Причина знайдена: база відхиляє записи обліку.</b> Опублікуйте правила (database.rules.json) у Firebase Console → Realtime Database → Rules — у них має бути розділ «usage».'
+          : rep.probe === 'ok' ? '<br><b>База записи приймає</b> — отже, учителі ще працюють зі старою версією сторінки або не заходили після оновлення. Перевірте, що опубліковано свіжий usage.js, і попросіть оновити сторінку.' : ''}</p>`;
   }
   h += '<h4 class="us-h">Функції — від найменш уживаних</h4><ul class="us-feat">';
   h += `<p class="us-note us-legend"><span class="us-src data">дані</span> — з того, що вчитель створив (найточніше) · <span class="us-src audit">журнал</span> — із журналу дій · <span class="us-src view">відкриття</span> — лише з відкриттів кнопок${rep.viewed ? '' : ': зараз не пишуться, тож тут «немає даних», а не «ніхто»'}.</p>`;
