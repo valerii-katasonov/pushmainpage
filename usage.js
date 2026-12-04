@@ -62,7 +62,7 @@ export const FEATURES = [
   { k:'search',    l:'🔎 Пошук',                    fn:['openSearch'],                           au:[] },
 ];
 // Що рахуємо з самих даних (хто автор) — див. factsFromData
-export const DATA_FEATURES = ['hw', 'comment', 'sticker'];
+export const DATA_FEATURES = ['hw', 'comment', 'sticker', 'exams', 'textbook', 'consult'];
 // Наскільки можна вірити цифрі: 'data' — з того, що вчитель створив;
 // 'audit' — із журналу дій; 'view' — лише з відкриттів кнопок
 // auPartial — журнал бачить лише рідкісну дію (чат: створення розмови, а не
@@ -217,7 +217,20 @@ export function usedSet(row){
 //   comment_meta/{клас}/{дата}/{предмет}/{учень}.by  → 💬 коментарі
 //   stickers/{клас}/{учень}/{ключ}.by + date         → 🌟 наліпки
 // Рахуємо ДНІ (як і решту): {uid: {_dt_hw: днів, …}}.
-export function factsFromData({ authors, commentMeta, stickers }, ym){
+// Дата з ключа push() Firebase: перші 8 символів — мілісекунди створення
+const PUSH_CHARS = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
+export function pushKeyDate(key){
+  const s = String(key || '');
+  if(s.length < 8) return '';
+  let t = 0;
+  for(let i = 0; i < 8; i++){ const v = PUSH_CHARS.indexOf(s[i]); if(v < 0) return ''; t = t * 64 + v; }
+  const d = new Date(t);
+  return t > 1.5e12 && t < 4e12 ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+}
+//   exams/{клас}/{РРРР-ММ}/{дата}/{предмет} = uid    → 📅 контрольні (за датою контрольної)
+//   textbooks/{клас}/{предмет}/{ключ}.addedBy          → 📗 підручники (дата — з ключа)
+//   consult_slots/{пошта}/{ключ}.ts                    → 🗓 консультації (пошта → uid через seToUid)
+export function factsFromData({ authors, commentMeta, stickers, exams, textbooks, consultSlots, seToUid }, ym){
   const days = {};
   const add = (uid, k, date) => {
     if(typeof uid !== 'string' || !uid || !String(date || '').startsWith(ym)) return;
@@ -229,6 +242,12 @@ export function factsFromData({ authors, commentMeta, stickers }, ym){
     for(const kids of Object.values(subj || {})) for(const m of Object.values(kids || {})) add(m && m.by, 'comment', date);
   for(const kids of Object.values(stickers || {})) for(const recs of Object.values(kids || {})) for(const r of Object.values(recs || {}))
     if(r && typeof r === 'object') add(r.by, 'sticker', r.date || (r.ts ? new Date(r.ts).toISOString().slice(0, 10) : ''));
+  for(const byYm of Object.values(exams || {})) for(const byDate of Object.values(byYm || {})) for(const [date, subj] of Object.entries(byDate || {}))
+    for(const uid of Object.values(subj || {})) add(uid, 'exams', date);
+  for(const bySubj of Object.values(textbooks || {})) for(const list of Object.values(bySubj || {})) for(const [key, b] of Object.entries(list || {}))
+    if(b && typeof b === 'object') add(b.addedBy, 'textbook', pushKeyDate(key));
+  for(const [se, slots] of Object.entries(consultSlots || {})) for(const sl of Object.values(slots || {}))
+    if(sl && sl.ts) add((seToUid || {})[se], 'consult', new Date(sl.ts).toISOString().slice(0, 10));
   const out = {};
   for(const [uid, fs] of Object.entries(days)) for(const [k, set] of Object.entries(fs)) (out[uid] = out[uid] || {})['_dt_' + k] = set.size;
   return out;
@@ -300,12 +319,12 @@ window.openUsageReport = async function(ymArg){
   pruneUsage();
   try{
     const val = p => get(child(ref(db), p)).then(x => x && x.exists() ? x.val() : null).catch(() => null);
-    const [usersSnap, useSnap, auSnap, ctSnap, authors, commentMeta, stickers] = await Promise.all([
+    const [usersSnap, useSnap, auSnap, ctSnap, authors, commentMeta, stickers, exams, textbooks, consultSlots] = await Promise.all([
       getUsersSnap(),
       get(child(ref(db), `usage/${ym}`)).catch(() => null),
       get(child(ref(db), `audit_log/${ym}`)).catch(() => null),
       get(child(ref(db), 'class_teachers')).catch(() => null),
-      val('authors'), val('comment_meta'), val('stickers')
+      val('authors'), val('comment_meta'), val('stickers'), val('exams'), val('textbooks'), val('consult_slots')
     ]);
     // Класні керівники — за поштою з class_teachers/{клас}.teacherEmail
     const heads = new Set(Object.values(ctSnap && ctSnap.exists() ? ctSnap.val() || {} : {})
@@ -316,7 +335,8 @@ window.openUsageReport = async function(ymArg){
       head: heads.has(String(u.email || '').toLowerCase()) }));
     const audit = auSnap && auSnap.exists() ? Object.values(auSnap.val() || {}) : [];
     const views = useSnap && useSnap.exists() ? useSnap.val() || {} : {};
-    const merged = addFacts(mergeUse(views, audit), factsFromData({ authors, commentMeta, stickers }, ym));
+    const seToUid = Object.fromEntries(Object.entries(users).filter(([, u]) => u && u.email).map(([uid, u]) => [String(u.email).toLowerCase().replace(/\./g, '_'), uid]));
+    const merged = addFacts(mergeUse(views, audit), factsFromData({ authors, commentMeta, stickers, exams, textbooks, consultSlots, seToUid }, ym));
     const rep = buildUsageReport(teachers, merged);
     // Скількох учителів облік відкриттів узагалі «бачив» цього місяця —
     // якщо нуль, сам облік не пише (правила бази чи стара версія порталу)
