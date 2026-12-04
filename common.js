@@ -3827,11 +3827,10 @@ export async function checkPushNudge(){
   document.querySelectorAll('.pn-ov').forEach(x => x.remove());
   const ov = document.createElement('div');
   ov.className = 'modal-overlay pn-ov'; ov.style.display = 'flex'; ov.style.zIndex = '1090';
-  const who = String(nudge.byName || '').trim();
   ov.innerHTML = `<div class="modal-content pn" role="dialog" aria-modal="true" aria-labelledby="pn-t">
     <div class="pn-ic" aria-hidden="true">🔔</div>
     <h3 id="pn-t">Школа просить увімкнути сповіщення</h3>
-    <p class="pn-p">Так ви не пропустите повідомлення вчителя, заміни уроків, оголошення й важливе про дитину.${who ? ` <span class="pn-by">Нагадування від: <b data-no-i18n>${escHtml(who)}</b></span>` : ''}</p>
+    <p class="pn-p">Так ви не пропустите повідомлення вчителя, заміни уроків, оголошення й важливе про дитину.</p>
     ${kind === 'install' ? `<div class="pn-inst">${installMarkup()}</div><p class="pn-note">Після встановлення відкрийте портал <b>з іконки на екрані</b> — і натисніть «Увімкнути» в цьому ж вікні.</p>`
       : kind === 'denied' ? `<p class="pn-warn">Сповіщення заблоковані в налаштуваннях телефона. Відкрийте <b>Налаштування → Сповіщення</b> (або налаштування браузера → сайти → <b>push.school</b>) і дозвольте їх, потім поверніться сюди.</p>`
       : `<button type="button" class="ui-btn ui-btn-1 pn-go" data-pn="go">🔔 Увімкнути сповіщення</button>`}

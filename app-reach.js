@@ -143,8 +143,8 @@ async function nudge(keys, btn){
   if(!list.length) return;
   if(!keys && !confirm(`Надіслати нагадування ${list.length} людям?\n\nПри наступному вході кожен побачить вікно «Школа просить увімкнути сповіщення».`)) return;
   if(btn) btn.disabled = true;
-  const u = currentUserData || {}, rec = { ts: Date.now(), by: auth.currentUser.email,
-    byName: [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || 'Адміністрація школи' };
+  // Імені того, хто нагадує, людині не показуємо — просто «школа просить»
+  const rec = { ts: Date.now(), by: auth.currentUser.email };
   try{
     const patch = {}; list.forEach(k => { patch[`push_nudge/${k}`] = rec; });
     await update(ref(db), patch);
