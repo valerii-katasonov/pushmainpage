@@ -497,7 +497,14 @@ export async function paintTeacherCard(){
   const y = String(cfg.year), D = advDay(nowMs(), y);
   if(D < 1 || D > 62) return hide();
   const ct = await val('class_teachers').catch(() => null) || {};
-  const mine = Object.keys(ct).filter(c => String(ct[c] && ct[c].teacherEmail || '').toLowerCase() === email);
+  let mine = Object.keys(ct).filter(c => String(ct[c] && ct[c].teacherEmail || '').toLowerCase() === email);
+  // Майстер-класний керівник (налагодження) — класний керівник БУДЬ-ЯКОГО
+  // класу: бачить картку того класу, що обраний у журналі. У class_teachers
+  // його пошти немає, тож без цього картка просто не зʼявлялась.
+  if(currentUserData && currentUserData.role === 'master_class_teacher'){
+    const ac = String(document.getElementById('t-class-selector')?.value || '');
+    mine = /^class_([1-9]|1[01])$/.test(ac) ? [ac] : [];
+  }
   if(!mine.length) return hide();
   const tiers = { ...DEFAULT_TIERS, ...(cfg.tiers || {}) };
   // Сюрпризи, день яких уже настав
@@ -1079,6 +1086,8 @@ async function admClick(e){
 function paintAll(){ paintFamilyCard().catch(() => {}); paintTeacherCard().catch(() => {}); }
 window.paintAdvent = paintAll;
 window.addEventListener('push:context', () => { cfgCache = null; setTimeout(paintAll, 300); });
+// Майстер-роль перемикає класи в журналі — картка має йти за обраним класом
+document.addEventListener('change', e => { if(e.target && e.target.id === 't-class-selector') paintTeacherCard().catch(() => {}); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) paintAll(); });
 // Вхід буває будь-коли (людина довго стоїть на екрані входу), тож не
 // чекаємо обмежений час, а дешево звіряємо «хто зараз» раз на 3 секунди.
