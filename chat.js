@@ -254,6 +254,9 @@ export async function chatCandidates(){
 
 // ── СПИСОК ПЕРЕПИСОК ──
 window.openChatModal = async function(){
+  // 📊 Використання порталу (usage.js): чат відкривають і з push, і з банера —
+  // рахуємо тут, у самій функції, а не лише по кнопці
+  try{ window.trackUse && window.trackUse('chat'); }catch(e){}
   document.getElementById('inbox-modal').style.display = 'flex';
   window.backToChatList();
   const box = document.getElementById('inbox-contacts-list');
@@ -938,6 +941,7 @@ window.sendInboxMessage = async function(){
   const nm = myDisplayName();
   try{
     const ts = Date.now();
+    try{ window.trackUse && window.trackUse('chat'); }catch(e){}   // 📊 надіслав повідомлення
     await push(ref(db, `chats/${currentChatId}/messages`), {
       // Роль у дужках — лише до справжнього імені: «Батьки: Анна (Батьки)» зайве
       from: myKey(), fromName: (hasOwnName() ? `${nm} ${label}` : nm).trim(), text, time: ts, read: false,

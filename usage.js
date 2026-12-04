@@ -116,16 +116,37 @@ function seenToday(uid){
   memSeen = (v && v.d === localDateString && v.u === uid && Array.isArray(v.k)) ? v : { d: localDateString, u: uid, k: [] };
   return memSeen;
 }
+// Учитель — за БУДЬ-ЯКОЮ своєю роллю (roles), а не лише активною (role):
+// учителька-мама з role 'parent' у профілі інакше не рахувалась би ніколи
+export const isTeacherAcc = u => !!u && (isTeacherRole(u.role) || getUserRoles(u).some(r => isTeacherRole(r)));
+// Стан для перевірки в консолі браузера: usageDebug()
+const dbg = { calls: 0, skipped: '', writes: 0, lastError: '', lastKey: '' };
 export function trackUse(k){
+  dbg.calls++; dbg.lastKey = k || '';
   const u = currentUserData, uid = auth && auth.currentUser && auth.currentUser.uid;
-  if(!k || !u || !uid || !isTeacherRole(u.role)) return false;
+  if(!k){ dbg.skipped = 'немає функції'; return false; }
+  if(!u || !uid){ dbg.skipped = 'не увійшли'; return false; }
+  if(!isTeacherAcc(u)){ dbg.skipped = 'не вчитель: ' + (u.role || '—'); return false; }
   const seen = seenToday(uid);
-  if(seen.k.includes(k)) return false;
+  if(seen.k.includes(k)){ dbg.skipped = 'уже враховано сьогодні'; return false; }
   seen.k.push(k);
-  try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){}
-  update(ref(db), { [`usage/${localDateString.slice(0, 7)}/${uid}/${k}`]: increment(1) }).catch(() => {});
+  const save = () => { try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){} };
+  save();
+  update(ref(db), { [`usage/${localDateString.slice(0, 7)}/${uid}/${k}`]: increment(1) })
+    .then(() => { dbg.writes++; dbg.lastError = ''; })
+    .catch(e => {
+      // Не записалось — не вважаємо врахованим: спробуємо при наступному відкритті
+      dbg.lastError = (e && e.message) || String(e);
+      seen.k = seen.k.filter(x => x !== k); save();
+      console.warn('[usage] не записано:', k, dbg.lastError);
+    });
   return true;
 }
+window.usageDebug = () => {
+  const u = currentUserData || {};
+  return { ...dbg, uid: auth && auth.currentUser && auth.currentUser.uid, role: u.role, roles: getUserRoles(u), teacher: isTeacherAcc(u),
+    today: seenToday(auth && auth.currentUser && auth.currentUser.uid).k };
+};
 window.trackUse = trackUse;
 
 // Обгортка самої функції: рахує, хоч би звідки її викликали. Модулі можуть
