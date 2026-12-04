@@ -5158,6 +5158,73 @@ body.pt-open{overflow:hidden;}
 .pt-ed-msg{min-height:1em;color:var(--danger);font-weight:700;font-size:.85rem;margin:6px 0;}
 .pt-ed-btns{display:flex;flex-wrap:wrap;gap:8px;} .pt-ed-btns .danger{color:var(--danger);margin-left:auto;}
 @media (prefers-reduced-motion: reduce){.pt-card.is-idle,.pt-card-sheen,.pt-card-dot,.pt-v-aurora .pt-blob,.pt-v-school .pt-doodles{animation:none;}.pt-v-holo .pt-foil{animation-duration:30s;}.pt-v-school,.pt-v-school.is-idle{animation:ptFlow 12s ease-in-out infinite;}}
+/* ═══════════════════════════════════════════════════════════════════
+   ЄДИНИЙ ВИГЛЯД (04.12.2026). Портал ріс шматками, і розділи мали свої
+   відступи, висоти й вигляд згорток: кольорові «▶ …» поруч із новими
+   картками з круглим шевроном, кнопка нижча за поле поруч, іконки в
+   шапці різної висоти. Цей блок іде ОСТАННІМ і вирівнює все однаково.
+   ═══════════════════════════════════════════════════════════════════ */
+/* 1. Шапка: однакова висота, іконкові кнопки — квадратні */
+#profile-bar > #pb-lang, #profile-bar > #pb-reload, #profile-bar > #pb-bell,
+#profile-bar > #pb-search, #profile-bar > .pb-profile-btn{
+  height:36px;min-height:36px;margin:0;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;line-height:1;}
+#profile-bar > #pb-reload, #profile-bar > #pb-bell, #profile-bar > #pb-search{width:36px;min-width:36px;padding:0;}
+#profile-bar > #pb-reload{font-size:1.05rem;}
+#profile-bar > #pb-lang, #profile-bar > .pb-profile-btn{padding:0 12px;}
+
+/* 2. Згортки розділів (старі «▶ Імпорт…», «▶ Журнал дій», план у директора)
+   — такі самі картки, як нові: фон, рамка, відступи, круглий шеврон.
+   Колір розділу лишається смужкою зліва. */
+.panel :is(.screen-section, [data-dtab]) > details:not([class]),
+.panel > details:not([class]),
+.panel #curr-dir-slot > details.ls-tool{
+  --fold-accent:var(--brand-line);
+  background:var(--surface)!important;color:var(--ink);
+  border:1px solid var(--line-soft)!important;border-left:4px solid var(--fold-accent)!important;
+  border-radius:12px!important;padding:0 16px!important;margin:0 0 10px!important;box-shadow:var(--card-shadow);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[style*="--ok"], .panel > details:not([class])[style*="--ok"]{--fold-accent:var(--ok);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[style*="--warn"], .panel > details:not([class])[style*="--warn"]{--fold-accent:var(--warn);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[style*="--danger"], .panel > details:not([class])[style*="--danger"]{--fold-accent:var(--danger);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[style*="--accent"], .panel > details:not([class])[style*="--accent"]{--fold-accent:var(--accent);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[style*="--brand"], .panel > details:not([class])[style*="--brand"]{--fold-accent:var(--brand);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class]) > summary,
+.panel > details:not([class]) > summary,
+.panel #curr-dir-slot > details.ls-tool > summary{
+  list-style:none;display:flex;align-items:center;gap:10px;min-height:54px;padding:8px 0!important;margin:0!important;
+  cursor:pointer;font-size:.95rem!important;font-weight:800!important;color:var(--ink)!important;}
+.panel :is(.screen-section, [data-dtab]) > details:not([class]) > summary::-webkit-details-marker,
+.panel > details:not([class]) > summary::-webkit-details-marker,
+.panel #curr-dir-slot > details.ls-tool > summary::-webkit-details-marker{display:none;}
+.panel :is(.screen-section, [data-dtab]) > details:not([class]) > summary::after,
+.panel > details:not([class]) > summary::after,
+.panel #curr-dir-slot > details.ls-tool > summary::after{
+  content:'›';flex:none;display:inline-flex;align-items:center;justify-content:center;
+  width:30px;height:30px;margin-left:auto;border-radius:50%;
+  background:var(--brand-soft);color:var(--brand-ink);border:1px solid var(--brand-line);
+  font-size:1.55rem;font-weight:900;line-height:1;padding-bottom:2px;box-sizing:border-box;
+  transform:rotate(90deg);transition:transform .2s ease;}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[open] > summary::after,
+.panel > details:not([class])[open] > summary::after,
+.panel #curr-dir-slot > details.ls-tool[open] > summary::after{transform:rotate(-90deg);}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[open],
+.panel > details:not([class])[open],
+.panel #curr-dir-slot > details.ls-tool[open]{padding-bottom:16px!important;}
+.panel :is(.screen-section, [data-dtab]) > details:not([class])[open] > summary,
+.panel > details:not([class])[open] > summary,
+.panel #curr-dir-slot > details.ls-tool[open] > summary{border-bottom:1px solid var(--line-soft);margin-bottom:12px!important;}
+.panel #curr-dir-slot .ls-ic{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--brand-soft);font-size:1.05rem;}
+.panel #curr-dir-slot .ls-tt{display:flex;flex-direction:column;min-width:0;}
+.panel #curr-dir-slot .ls-tt b{font-size:.95rem;color:var(--ink);}
+.panel #curr-dir-slot .ls-tt small{font-size:.75rem;font-weight:500;color:var(--ink-3);line-height:1.35;}
+@media (prefers-reduced-motion:reduce){.panel details > summary::after{transition:none;}}
+
+/* 3. Ряд «поле + кнопка»: кнопка тієї ж висоти, що й поле поруч */
+.panel :is(div, form, label, span):has(> :is(select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]))):has(> button)
+  > :is(button, select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden])){
+  align-self:stretch;}
+
+/* 4. Однакові відступи між картками розділу */
+.panel .screen-section > .data-card + .data-card{margin-top:10px;}
 </style>
 </head>
 <!-- auth-mode СТОЇТЬ ТУТ ОДРАЗУ, а не чекає на скрипт.
