@@ -2316,12 +2316,46 @@ export function formatAttendanceSlotLabel(slotKey,status){
 // Правило просте: «весь день» стосується кожного уроку; відмітка за
 // номером уроку — лише свого стовпця. Чужий урок у цьому журналі не
 // показуємо взагалі: це журнал предмета, а не табель відвідуваності.
-export function attendanceForLesson(slotsObj, lessonKey){
+//
+// ЗАПІЗНЕННЯ «ЗРАНКУ» — НЕ ВСІМ УРОКАМ (09.12.2026). Запізнення на весь день
+// (слот 'all': «запізнюється на 10 хвилин» від родини або «зранку» від
+// учителя) показувалось «З» у КОЖНОМУ уроці дня — і на 3-му, і на 5-му,
+// хоча дитина спізнилась лише на перший. Тепер:
+//   • «на N хвилин» / без уточнення — лише ПЕРШИЙ урок дня;
+//   • «до N-го уроку» — уроки до N-го (на них дитини ще немає);
+//   • відсутність на весь день — як і раніше, кожен урок.
+// opts.firstKey — номер першого уроку дня (firstLessonKey); opts.isFirstCol —
+// запасне правило, коли номера уроку немає (стовпець без розкладу).
+export function allLateApplies(rec, lessonKey, firstKey, isFirstCol = true){
+  if(!rec || rec.status !== 'late') return true;
+  const lk = String(lessonKey ?? '').trim(), fk = String(firstKey ?? '').trim();
+  const upTo = String(rec.reason || '').match(/до\s*(\d+)/);
+  // Рядком, а не числом: урок «0» (нульовий) — теж урок, а не «немає номера»
+  if(upTo) return /^\d+$/.test(lk) ? Number(lk) < Number(upTo[1]) : !!isFirstCol;
+  if(lk && fk) return lk === fk;
+  return !!isFirstCol;
+}
+// Номер першого уроку дня в розкладі класу (перерви не рахуються) — той
+// самий ключ, що й у відмітках відвідуваності: number або позиція з 1
+export function firstLessonKey(daySlots){
+  const flat = [];
+  (Array.isArray(daySlots) ? daySlots : Object.values(daySlots || {})).forEach(slot => {
+    if(Array.isArray(slot)) flat.push(...slot); else if(slot && typeof slot === 'object' && Object.keys(slot).length) flat.push(slot);
+  });
+  for(let i = 0; i < flat.length; i++){
+    const l = flat[i];
+    const sn = l && (typeof l.subject === 'object' ? l.subject && l.subject.ua : l.subject);
+    if(l && !isBreakItem(l) && String(sn || '').trim()) return String(l.number || (i + 1)).trim();
+  }
+  return '';
+}
+export function attendanceForLesson(slotsObj, lessonKey, opts = {}){
   if(!slotsObj) return null;
   const pick = [];
   for(const sk in slotsObj){
     const r = slotsObj[sk];
     if(!r || !r.status) continue;
+    if(sk === 'all' && !allLateApplies(r, lessonKey, opts.firstKey, opts.isFirstCol !== false)) continue;
     if(sk === 'all' || (lessonKey && String(sk) === String(lessonKey))) pick.push(r);
   }
   if(!pick.length) return null;

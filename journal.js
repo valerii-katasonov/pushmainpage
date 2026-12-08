@@ -7,7 +7,7 @@ import { ref, set, get, child, update } from "https://www.gstatic.com/firebasejs
 import { loadGradeWork, prepareGradeWork, setGradeWorkBusy, hasGradeWorkChanges } from './grade-work.js';
 import { ACTIVE_YEAR } from './director.js';
 import { topicNames } from './parent-student.js';
-import { db, getActiveClass, currentUserData, displayGrade, gradeClass6, calculateStudentWeightedAvg, validDailyGrade, getClassNum, LEVEL_MAX_CLASS, GRADE_WEIGHTS, dayKeys, dayNamesUA, showToast, normalizeTimeRange, localDateString, summarizeAttendanceSlots, attendanceForLesson, gradeTypesCache, escJs, escHtml, notifyEvent, logAction, getUserRoles, getUsersSnap, stuName, gradeWritePaths, journalGradeKey, journalBaseDate, journalSlot, expandAltSubjects, altOptions, splitAltName, altPairKey, mondayOf, isBreakItem, insertSlot, removeSlot, makeBreak, withBreaks, slotBounds, hhmmFromMins, emailKey, subjKey, planKeyWith, getDateRange, openTabByKey, fetchSubjectTeachers, parseTimeRange, THEMATIC, THEMATIC_LABEL, topicBreakdown, topicAvgBefore } from './common.js';
+import { db, getActiveClass, currentUserData, displayGrade, gradeClass6, calculateStudentWeightedAvg, validDailyGrade, getClassNum, LEVEL_MAX_CLASS, GRADE_WEIGHTS, dayKeys, dayNamesUA, showToast, normalizeTimeRange, localDateString, summarizeAttendanceSlots, attendanceForLesson, firstLessonKey, gradeTypesCache, escJs, escHtml, notifyEvent, logAction, getUserRoles, getUsersSnap, stuName, gradeWritePaths, journalGradeKey, journalBaseDate, journalSlot, expandAltSubjects, altOptions, splitAltName, altPairKey, mondayOf, isBreakItem, insertSlot, removeSlot, makeBreak, withBreaks, slotBounds, hhmmFromMins, emailKey, subjKey, planKeyWith, getDateRange, openTabByKey, fetchSubjectTeachers, parseTimeRange, THEMATIC, THEMATIC_LABEL, topicBreakdown, topicAvgBefore } from './common.js';
 import { grantAccess } from './access.js';
 import { auth } from './common.js';
 
@@ -614,6 +614,8 @@ export function buildJournalColumns(months,gradesData,attData,manualCounts,sched
       const dow=new Date(y,m-1,day).getDay();
       const dayName=dayKeys[dow];
       const lessonKeys=(dow===0||dow===6)?[]:scheduledSubjectLessons(schedule,dayName,subject,altChoices[mondayOf(ds)]);
+      // Перший урок дня — запізнення «зранку» показуємо лише на ньому
+      const firstKey=(dow===0||dow===6)?'':firstLessonKey(schedule?.[dayName]);
       const scheduled=lessonKeys.length;
       const gradeSlots=Object.keys(gradesData).filter(k=>journalBaseDate(k)===ds&&
           Object.values(gradesData[k]||{}).some(v=>v!==null&&v!==''))
@@ -626,7 +628,7 @@ export function buildJournalColumns(months,gradesData,attData,manualCounts,sched
       const count=Math.max(scheduled,gradeSlots,manual);
       for(let slot=1;slot<=Math.min(count,30);slot++)
         columns.push({ds,key:journalGradeKey(ds,slot),slot,scheduled,manual,day,dow,ym,
-          lessonKey:lessonKeys[slot-1]||''});
+          lessonKey:lessonKeys[slot-1]||'',firstKey});
     }
   });
   return columns;
@@ -904,13 +906,13 @@ window.renderJournalTable=async function(){
       const thLine=thN.length?`<br><span style="font-size:.72em;color:var(--brand-deep);" data-tip="Середнє арифметичне тематичних у видимому періоді">📘 ${(thN.reduce((a,b)=>a+b,0)/thN.length).toFixed(2)}</span>`:'';
       // Ім'я — кнопка: відкриває картку учня 360° (student-360.js)
       let rowHtml=`<tr><td class="sn" title="${escHtml(st.nm)}"><button type="button" class="sn-link" onclick="openStudent360('${cls}','${escJs(st.sid)}',event)">${escHtml(st.nm)}</button></td>`;
-      dateCols.forEach(({ds,key,slot,ym,lessonKey})=>{
+      dateCols.forEach(({ds,key,slot,ym,lessonKey,firstKey})=>{
         const isToday=ds===localDateString;
         // «Весь день» — у кожному стовпці дня; відмітка за уроком — у своєму.
         // І за ідентифікатором, і за імʼям: самозвіт родини донедавна лягав
         // під імʼям, і в журналі його не було видно взагалі.
         const slotsOf=(attData[ds]&&(attData[ds][st.sid]||attData[ds][st.nm]))||null;
-        const attInfo=attendanceForLesson(slotsOf,lessonKey);
+        const attInfo=attendanceForLesson(slotsOf,lessonKey,{firstKey,isFirstCol:slot===1});
         const gradeVal=gradesData[key]?.[st.sid]||'';
         const gradeType=typesData[key]?.[st.sid]||'';
         const dispVal=displayGrade(gradeVal,cls,journalNumericScale);
@@ -926,7 +928,7 @@ window.renderJournalTable=async function(){
         } else if(canEdit){
           cell+=`<span class="g-cell g-empty" role="button" tabindex="0" aria-label="Додати оцінку ${escHtml(st.nm)} ${ds}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="handleGradeClick(event,'${cls}','${escJs(subj)}','${key}','${escJs(st.sid)}','${ym}','','','${escJs(String(presetType))}')">＋</span>`;
         }
-        if(attInfo){const ac=attInfo.status==='absent'?'att-absent':'att-late';const al=attInfo.status==='absent'?'н':'з';cell+=`<span class="${ac}" data-tip="${attInfo.reason}">${al}</span>`;}
+        if(attInfo){const ac=attInfo.status==='absent'?'att-absent':'att-late';const al=attInfo.status==='absent'?'н':'з';cell+=`<span class="${ac}" data-tip="${escHtml(attInfo.reason)}">${al}</span>`;   /* причину пише й родина — лише як текст */}
         rowHtml+=`<td class="${isToday?'today-col':''}">${cell}</td>`;
       });
       const roundedAvg=avg!==null?Math.min(journalScaleMax,Math.max(1,Math.round(avg))):null;

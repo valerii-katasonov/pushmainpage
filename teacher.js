@@ -7,7 +7,7 @@
 // ═══════════════════════════════════════════════════════════════
 import { ref, set, get, child, push, remove, update, onValue } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
 import { renderNewsFeed } from './news.js';
-import { db, auth, attendanceAuthor, canClearDayAbsence, clearDayAbsence, CLOUDINARY_URL, UPLOAD_PRESET, uploadToCloudinary, HW_FILE_EXT, HW_FILE_MAX_MB, fileExt, isImageUrl, isAudioUrl, cldImage, safeHttpUrl, getActiveClass, currentUserData, showToast, displayGrade, validDailyGrade, getClassNum, LEVEL_MAX_CLASS, LEVEL_LETTERS, renderHwItem, renderHwList, dayKeys, formatAttendanceSlotLabel, STICKER_GOAL, stickerGoal, ribbonState, ribbonsHtml, escJs, escHtml, safeUrl, normalizeChildren, notifyEvent, logAction, renderBirthdays, teacherAccessMatrix, getUsersSnap, getStudentDir, stuName, gradeWritePaths, journalBaseDate, journalSlot, localDateString, isMasterTeacher, gradeTypesCache, subjKey, emailKey, subjectsForClassWeek, COMMENT_REACTS, commentReactLabel } from './common.js';
+import { db, auth, attendanceAuthor, canClearDayAbsence, clearDayAbsence, CLOUDINARY_URL, UPLOAD_PRESET, uploadToCloudinary, HW_FILE_EXT, HW_FILE_MAX_MB, fileExt, isImageUrl, isAudioUrl, cldImage, safeHttpUrl, getActiveClass, currentUserData, showToast, displayGrade, validDailyGrade, getClassNum, LEVEL_MAX_CLASS, LEVEL_LETTERS, renderHwItem, renderHwList, dayKeys, formatAttendanceSlotLabel, allLateApplies, firstLessonKey, STICKER_GOAL, stickerGoal, ribbonState, ribbonsHtml, escJs, escHtml, safeUrl, normalizeChildren, notifyEvent, logAction, renderBirthdays, teacherAccessMatrix, getUsersSnap, getStudentDir, stuName, gradeWritePaths, journalBaseDate, journalSlot, localDateString, isMasterTeacher, gradeTypesCache, subjKey, emailKey, subjectsForClassWeek, COMMENT_REACTS, commentReactLabel } from './common.js';
 import { sameSubj } from './access.js';
 import { pickedDate, setPickedDate, mountDatePicks, onDatePick } from './date-pick.js';
 import { populateTopicSelector, availableTopicsCache, planKey, loadAliases, isDoubleLesson, doubleLessonNumbers } from './curriculum.js';
@@ -514,6 +514,7 @@ window.openQuickJournal=async function(subjHint, opts){
     if(students.length===0){box.innerHTML='<p class="empty-msg">У класі немає учнів.</p>';return;}
     const g=gSnap.exists()?gSnap.val():{}, t=tSnap.exists()?tSnap.val():{}, a=aSnap.exists()?aSnap.val():{};
     const slotKey=document.getElementById('t-mark-absent-lesson')?.value||'all';
+    const qjFirstKey=(()=>{const [yy,mm,dd]=String(date).split('-').map(Number);return firstLessonKey((window.schedule||{})[dayKeys[new Date(yy,mm-1,dd).getDay()]]);})();
     box.innerHTML=students.map((s,i)=>{
       // СТАТУС — САМЕ ЦЬОГО УРОКУ, А НЕ БУДЬ-ЯКОГО ЗА ДЕНЬ.
       //
@@ -529,7 +530,9 @@ window.openQuickJournal=async function(subjHint, opts){
       // родина, а її записи донедавна лягали під імʼям. Та сама причина, через
       // яку кухня не бачила обраний гарнір.
       const slots=a[s.sid]||a[s.nm]||{};
-      const here=slots[slotKey]||(slotKey!=='all'?slots.all:null);
+      // Запізнення «зранку» — лише першому уроку дня (allLateApplies у common.js)
+      const dayAll=slotKey!=='all'&&slots.all&&allLateApplies(slots.all,slotKey,qjFirstKey)?slots.all:null;
+      const here=slots[slotKey]||dayAll;
       let status=here?.status||'';
       // Підпис «відмічено на іншому уроці» — щоб порожня строчка не читалася
       // як «учитель ще не дивився».
