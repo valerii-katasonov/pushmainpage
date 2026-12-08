@@ -69,6 +69,13 @@
 [functions."kitchen-notify"]
   schedule = "*/5 5-14 * * 1-5"
 
+# 🚨 Хто відсутній — предметнику перед його уроком, на перерві
+# (netlify/functions/absence-digest.js). Кожні 5 хвилин у будні; функція
+# сама працює лише з 07:00 до 17:00 за Варшавою. Класний керівник отримує
+# повідомлення родини одразу (notify.js).
+[functions."absence-digest"]
+  schedule = "*/5 5-15 * * 1-5"
+
 [functions."meal-ledger"]
   schedule = "0 5,9,13,17,21 * * *"
 

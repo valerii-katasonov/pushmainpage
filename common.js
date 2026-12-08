@@ -3814,6 +3814,13 @@ export function nudgeKind(st, ios, standalone){
   if(st === 'unsupported') return 'skip';
   return 'enable';
 }
+// Що саме не пропустить людина — залежно від того, хто вона:
+// батькам — про дитину, учневі — від учителя, персоналу — від батьків і колег
+function nudgeText(role){
+  if(role === 'parent') return 'Повідомлення вчителя, заміни уроків, оголошення й новини про дитину приходитимуть одразу на телефон.';
+  if(role === 'student') return 'Повідомлення вчителя, заміни уроків та оголошення школи приходитимуть одразу на телефон.';
+  return 'Повідомлення від батьків і колег, заміни уроків та оголошення школи приходитимуть одразу на телефон.';
+}
 export async function checkPushNudge(){
   const u = auth.currentUser; if(!u || !u.email || nudgeShown) return;
   const path = `push_nudge/${emailKey(u.email)}`;
@@ -3830,7 +3837,7 @@ export async function checkPushNudge(){
   ov.innerHTML = `<div class="modal-content pn" role="dialog" aria-modal="true" aria-labelledby="pn-t">
     <div class="pn-ic" aria-hidden="true">🔔</div>
     <h3 id="pn-t">Увімкніть сповіщення, щоб не пропустити важливе</h3>
-    <p class="pn-p">Повідомлення вчителя, заміни уроків, оголошення й новини про дитину приходитимуть одразу на телефон.</p>
+    <p class="pn-p">${nudgeText(currentUserData && currentUserData.role)}</p>
     ${kind === 'install' ? `<div class="pn-inst">${installMarkup()}</div><p class="pn-note">Після встановлення відкрийте портал <b>з іконки на екрані</b> — і натисніть «Увімкнути» в цьому ж вікні.</p>`
       : kind === 'denied' ? `<p class="pn-warn">Сповіщення заблоковані в налаштуваннях телефона. Відкрийте <b>Налаштування → Сповіщення</b> (або налаштування браузера → сайти → <b>push.school</b>) і дозвольте їх, потім поверніться сюди.</p>`
       : `<button type="button" class="ui-btn ui-btn-1 pn-go" data-pn="go">🔔 Увімкнути сповіщення</button>`}
@@ -4134,7 +4141,7 @@ export function notifyEvent(type,payload){
     // такий пристрій робив відправку «невдалою», хоча живим пристроям
     // сповіщення дійшло.
     const partial = typeof d.total==='number' && (d.sent||0)<d.total && !!d.firstError;
-    return {ok:!partial,sent:d.sent||0,total:d.total,note:d.note||'',error:partial?(d.firstError||'Частину сповіщень не доставлено'):''};
+    return {ok:!partial,sent:d.sent||0,total:d.total,note:d.note||'',deferred:!!d.deferred,error:partial?(d.firstError||'Частину сповіщень не доставлено'):''};
   }).catch(e=>({ok:false,error:e.message||'Немає звʼязку з сервером'}));
 }
 // Попередження на екрані замість мовчазної тиші, коли push не налаштований
