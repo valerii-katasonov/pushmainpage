@@ -25,6 +25,7 @@ const crypto = require('crypto');
 // «запит із невідомого джерела» рівно в одній функції.
 const { ALLOWED_HOSTS, CABINET_URL } = require('./lib/site');
 const { verifyIdToken, rolesOf } = require('./lib/auth');
+const { isQuiet } = require('./lib/absence-digest-core');
 
 // ── ХТО ЩО МОЖЕ НАДСИЛАТИ ──────────────────────────────────────────
 // Origin підробляється, тож кожен запит несе idToken (lib/auth.js), а
@@ -586,6 +587,26 @@ function lessonTeachersOn({ lessons, access, heads, subs, cls, weekday, keyOf })
 // на басейн — узагалі ні до чого. Класний керівник — завжди. Якщо розкладу
 // класу немає, лишається старе правило «усім з доступом» — краще зайве
 // сповіщення, ніж жодного.
+// 🌙 Чи записала родина це повідомлення в тихі години (21:00–7:00) — тоді
+// класний керівник отримає його о 7:00 разом з іншими нічними
+// (absence-digest.js). Час — із самого запису в базі, як і в ранковій
+// розсилці. Немає класного керівника — не відкладаємо (сповіщення йде
+// вчителям уроків, ранкової розсилки для них немає).
+async function deferredToMorning(token, cls, date, studentName) {
+  // Ранкова розсилка працює лише в будні: про суботу/неділю — не відкладаємо
+  const wd = new Date(`${date}T12:00:00Z`).getUTCDay();
+  if (!(wd >= 1 && wd <= 5)) return false;
+  const [heads, list] = await Promise.all([readDb(token, `class_teachers/${cls}`).catch(() => null),
+                                           readDb(token, `students_list/${cls}`).catch(() => null)]);
+  if (!heads || !heads.teacherEmail) return false;
+  const sid = Object.keys(list || {}).find(k => list[k] === studentName);
+  for (const key of [sid, studentName].filter(Boolean)) {
+    if (/[.#$\[\]\/]/.test(key)) continue;
+    const r = await readDb(token, `attendance/${cls}/${date}/${key}/all`).catch(() => null);
+    if (r && ['parent', 'student'].includes(r.markedBy)) return isQuiet(Number(r.ts) || 0);
+  }
+  return false;
+}
 async function findTeacherTargets(token, cls, date) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : warsawToday();
   const [all, access, heads, approved, lessons, subs] = await Promise.all([
@@ -598,11 +619,18 @@ async function findTeacherTargets(token, cls, date) {
   const plan = lessonTeachersOn({ lessons, access, heads, subs, cls, weekday: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), keyOf: emailKey });
   const head = emailKey(heads?.[cls]?.teacherEmail);
   const roles = ['teacher', 'class_teacher', 'art_school_teacher', 'music_teacher', 'master_class_teacher'];
+  // ОДРАЗУ — ЛИШЕ КЛАСНОМУ КЕРІВНИКУ (прохання вчителів, 08.12.2026).
+  // Предметникам повідомлення родин приходять одним пушем перед їхнім
+  // уроком у цьому класі, на перерві — netlify/functions/absence-digest.js.
+  // Класного керівника не призначено — як раніше, учителям уроків цього
+  // дня: краще зайве сповіщення, ніж жодного.
+  const onlyHead = !!head;
   return [...new Set(Object.values(all || {}).filter(t => {
     if (!tokensOf(t).length || !t.email) return false;
     const key = emailKey(t.email);
     const actual=(approved&&typeof approved==='object')?roleValues(approved[key]):tokenRoles(t);
     if(!roles.some(r=>actual.includes(r)))return false;
+    if(onlyHead) return key === head;
     if(plan.known) return plan.keys.has(key);
     const assigned = access?.[key]?.[cls];
     const subjects = Array.isArray(assigned) ? assigned : Object.values(assigned || {});
@@ -844,6 +872,11 @@ exports.handler = async (event) => {
       talk = await talkPlan(token, body.type, cls, talkWho, talkId);
       if (!talk.emails) return { statusCode: 200, headers: cors(origin), body: JSON.stringify({ sent: 0, note: talk.note }) };
       msg = build({ ...talk.params, clsLabel: cls.replace('class_', '') + ' клас' });
+    }
+    if (body.type === 'attendance_report' && !body.probe
+        && await deferredToMorning(token, cls, reportDate || warsawToday(), studentName)) {
+      console.log('[notify] attendance_report: тихі години — класному керівнику о 7:00');
+      return { statusCode: 200, headers: cors(origin), body: JSON.stringify({ sent: 0, deferred: true, note: 'Класний керівник отримає сповіщення о 7:00' }) };
     }
     const targets = isIdeaReply ? replyTargets
       : isIdea ? await findAdminTargets(token)
