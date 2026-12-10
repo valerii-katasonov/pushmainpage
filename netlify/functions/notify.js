@@ -26,6 +26,7 @@ const crypto = require('crypto');
 const { ALLOWED_HOSTS, CABINET_URL } = require('./lib/site');
 const { verifyIdToken, rolesOf } = require('./lib/auth');
 const { isQuiet } = require('./lib/absence-digest-core');
+const { noSchool } = require('./lib/meal-ledger-core');
 
 // ── ХТО ЩО МОЖЕ НАДСИЛАТИ ──────────────────────────────────────────
 // Origin підробляється, тож кожен запит несе idToken (lib/auth.js), а
@@ -607,6 +608,38 @@ async function deferredToMorning(token, cls, date, studentName) {
   }
   return false;
 }
+// ДЗ ЗАДАНО на уроці `from` — на який день його робити: наступний урок цього
+// предмета за розкладом класу, без свят і канікул. Те саме правило, що й
+// nextLessonDate у common.js (батьки бачать «зробити до …»), тож у сповіщенні
+// і в кабінеті — однакова дата. Повертає «чт, 11.12» або ''.
+const DOW_UA = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const WEEK_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function nextLessonOn(lessons, years, subject, from, horizon = 21) {
+  const want = String(subject || '').trim().toLowerCase();
+  if (!lessons || !want || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return '';
+  const dt = new Date(`${from}T12:00:00Z`);
+  for (let i = 1; i <= horizon; i++) {
+    dt.setUTCDate(dt.getUTCDate() + 1);
+    const ds = dt.toISOString().slice(0, 10);
+    if (noSchool(ds, years)) continue;
+    const raw = lessons[WEEK_EN[dt.getUTCDay()]];
+    const slots = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+    const flat = []; slots.forEach(s => Array.isArray(s) ? flat.push(...s) : (s && flat.push(s)));
+    const hit = flat.some(l => {
+      if (!l || l.type === 'break') return false;
+      const sn = (l.subject && l.subject.ua) ? l.subject.ua : l.subject;
+      return typeof sn === 'string' && sn.trim().toLowerCase() === want;
+    });
+    if (hit) return `${DOW_UA[dt.getUTCDay()]}, ${ds.slice(8, 10)}.${ds.slice(5, 7)}`;
+  }
+  return '';
+}
+async function hwDue(token, cls, subject, from) {
+  if (!/^class_\d{1,2}$/.test(cls) || !from) return '';
+  const [lessons, years] = await Promise.all([readDb(token, `schedules/${cls}/lessons`).catch(() => null),
+                                              readDb(token, 'academic_year').catch(() => null)]);
+  return nextLessonOn(lessons, years, subject, from);
+}
 async function findTeacherTargets(token, cls, date) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : warsawToday();
   const [all, access, heads, approved, lessons, subs] = await Promise.all([
@@ -641,7 +674,10 @@ async function findTeacherTargets(token, cls, date) {
 // Тексти подій. Імена дітей у сповіщення не пишемо: воно з'являється на
 // екрані блокування, де його може побачити хто завгодно.
 const EVENTS = {
-  grade:      (p) => ({ title: '📊 Нова оцінка', body: `${p.subject || 'Предмет'}: ${p.value || ''}`.trim(), tag: 'grade' }),
+  // Оцінка за минулий день — з датою («за 02.12»): учитель часто довиставляє
+  // оцінки заднім числом, і батьки думали, що це за сьогоднішній урок.
+  // p.day — лише коли дата не сьогоднішня (див. build вище).
+  grade:      (p) => ({ title: '📊 Нова оцінка', body: `${p.subject || 'Предмет'}: ${p.value || ''}`.trim() + (p.day ? ` · за ${p.day}` : ''), tag: 'grade' }),
   absence:    (p) => ({ title: '🚨 Відсутність на уроці', body: `Учитель відмітив відсутність${p.subject ? ' — ' + p.subject : ''}`, tag: 'absence' }),
   late:       (p) => ({ title: '⏰ Запізнення на урок', body: `Учитель відмітив запізнення${p.subject ? ' — ' + p.subject : ''}`, tag: 'late' }),
   // СПЕРШУ — ХТО, ПОТІМ — ЩО. Учитель на уроці бачить сповіщення краєм ока:
@@ -658,7 +694,11 @@ const EVENTS = {
           + (p.day ? ` · ${p.day}` : ''),
     tag: 'attendance-report-' + (p.tagKey || 'x') }),
   comment:    (p) => ({ title: '💬 Коментар учителя', body: p.subject ? `Новий коментар: ${p.subject}` : 'Новий коментар у щоденнику', tag: 'comment' }),
-  homework:   (p) => ({ title: '📚 Нове завдання', body: `${p.subject || 'Предмет'}: задано домашнє завдання`, tag: 'hw' }),
+  // НА ЯКИЙ ДЕНЬ ДЗ: наступний урок цього предмета (як «зробити до» у батьків).
+  // Не знайшли в розкладі — кажемо хоча б, від якого дня завдання (якщо не сьогодні).
+  homework:   (p) => ({ title: '📚 Нове завдання',
+                        body: p.due ? `${p.subject || 'Предмет'}: ДЗ на ${p.due}`
+                                    : `${p.subject || 'Предмет'}: задано домашнє завдання${p.day ? ` · від ${p.day}` : ''}`, tag: 'hw' }),
   chat:       (p) => ({ title: '💬 Нове повідомлення',
                         body: `${p.subject || 'Школа'}: ${p.value || 'Відкрийте портал, щоб прочитати'}`,
                         tag: 'chat' }),
@@ -710,7 +750,7 @@ const EVENTS = {
                         tag: 'menu' })
 };
 
-exports._test = { lessonTeachersOn, sameSubj, newsClassesFromRecord, retakePlan };
+exports._test = { lessonTeachersOn, sameSubj, newsClassesFromRecord, retakePlan, nextLessonOn };
 
 exports.handler = async (event) => {
   const origin = event.headers.origin || event.headers.Origin || '';
@@ -872,6 +912,11 @@ exports.handler = async (event) => {
       talk = await talkPlan(token, body.type, cls, talkWho, talkId);
       if (!talk.emails) return { statusCode: 200, headers: cors(origin), body: JSON.stringify({ sent: 0, note: talk.note }) };
       msg = build({ ...talk.params, clsLabel: cls.replace('class_', '') + ' клас' });
+    }
+    if (body.type === 'homework') {
+      msg = build({ subject: String(body.subject || '').slice(0, 80),
+        due: await hwDue(token, cls, String(body.subject || ''), reportDate).catch(() => ''),
+        day: reportDate && reportDate !== warsawToday() ? reportDate.slice(8, 10) + '.' + reportDate.slice(5, 7) : '' });
     }
     if (body.type === 'attendance_report' && !body.probe
         && await deferredToMorning(token, cls, reportDate || warsawToday(), studentName)) {
