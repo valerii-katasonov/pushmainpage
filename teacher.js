@@ -666,7 +666,7 @@ window.saveQuickJournal=async function(){
       if(v!==orig){
         gPatch[sid]=v||null;
         tPatch[sid]=v?gtype:null;
-        if(v){nG++;gradeNotices.push({class:cls,studentName:name,subject:subj,value:displayGrade(v,cls,document.getElementById('qj-body').dataset.numericScale==='1')+(gtype==='ТО'?' (тематична)':'')});}
+        if(v){nG++;gradeNotices.push({class:cls,studentName:name,subject:subj,date,value:displayGrade(v,cls,document.getElementById('qj-body').dataset.numericScale==='1')+(gtype==='ТО'?' (тематична)':'')});}
       }
       // Відвідуваність пишемо лише там, де вчитель щось позначив
       const status=r.dataset.status;
@@ -852,7 +852,7 @@ window.doHwCopy=async function(){
       await set(hwRef,payload);
       await set(ref(db,`authors/${c}/${date}/${subject}`),auth.currentUser.uid);
       logAction('homework',{cls:c,subject,date,value:'копія'});
-      if(!existed)notifyEvent('homework',{class:c,subject}).catch(()=>{});
+      if(!existed)notifyEvent('homework',{class:c,subject,date}).catch(()=>{});
     }
     showToast(`✅ ДЗ скопійовано у ${targets.length} кл.`);
     window.closeHwCopy();
@@ -1147,7 +1147,7 @@ window.saveHomework=function(){
     if(trainers.length)rec.trainers=trainers;
     await set(hwRef,rec);
     // Сповіщення не має права зірвати збереження: воно вже відбулося.
-    if(!existed)notifyEvent('homework',{class:cls,subject}).catch(()=>{});
+    if(!existed)notifyEvent('homework',{class:cls,subject,date}).catch(()=>{});
 
     if(fileInput)fileInput.value='';
     clearHwAudioPreview('hw-audio-preview');
@@ -2775,7 +2775,7 @@ window.hwdSave=function(id){
     if(trainers.length) rec.trainers=trainers;
     await set(hwRef,rec);
     await set(ref(db,`authors/${cls}/${date}/${subject}`),auth.currentUser.uid);
-    if(!existed) notifyEvent('homework',{class:cls,subject}).catch(()=>{});
+    if(!existed) notifyEvent('homework',{class:cls,subject,date}).catch(()=>{});
 
     // Успіх: галочка, згортаємо, знімаємо позначку про зміни.
     row.classList.add('done'); row.classList.remove('dirty');

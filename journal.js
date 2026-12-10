@@ -252,7 +252,8 @@ window.confirmGrade=async function(){
   closeGradeEditor();renderJournalTable();showToast(`✅ ${stuName(gepCls,gepStudent)}: ${displayGrade(val,gepCls,journalNumericScale)} (${gepType})`);
   // Сповіщаємо батьків/учня. Оцінку показуємо у вигляді, який бачить сім'я
   // (для 1-5 класів — літерою, а не цифрою).
-  notifyEvent('grade',{class:gepCls,studentName:stuName(gepCls,gepStudent),subject:gepSubj,value:displayGrade(val,gepCls,journalNumericScale)+(gepType===THEMATIC?' (тематична)':'')});
+  notifyEvent('grade',{class:gepCls,studentName:stuName(gepCls,gepStudent),subject:gepSubj,value:displayGrade(val,gepCls,journalNumericScale)+(gepType===THEMATIC?' (тематична)':''),
+    date:String(gepDate).slice(0,10)});   // за минулий день — у сповіщенні буде «за 02.12» (ключ стовпця → дата)
   logAction('grade_set',{cls:gepCls,target:stuName(gepCls,gepStudent),subject:gepSubj,date:gepDate,value:val,gtype:gepType});
 };
 window.deleteGrade=async function(){

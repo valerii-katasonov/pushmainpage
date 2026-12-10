@@ -274,7 +274,7 @@ async function save(){
     await update(ref(db), paths);
     const shown = v => displayGrade(v, snap.cls, snap.numeric) + (type === THEMATIC ? ' (тематична)' : '');
     rows.filter(r => changed.includes(r.sid)).forEach(r =>
-      notifyEvent('grade', { class: snap.cls, studentName: r.name, subject: snap.subj, value: shown(r.v) }));
+      notifyEvent('grade', { class: snap.cls, studentName: r.name, subject: snap.subj, value: shown(r.v), date: snap.date }));
     logAction('group_grades', { cls: snap.cls, subject: snap.subj, date: snap.date, value: `${type}: оцінок ${changed.length} (стовпець ${slot})` });
     showToast(`✅ ${typeLabel(type)}: збережено оцінок — ${changed.length}`);
     window.closeGroupGrades();

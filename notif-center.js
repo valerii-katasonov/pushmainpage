@@ -19,9 +19,10 @@
 // 10.10.2026). Для старіших записів беремо полудень дня уроку.
 // ═══════════════════════════════════════════════════════════════
 import { ref, get, set, child, query, orderByKey, startAt, limitToLast } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
-import { db, auth, currentUserData, getActiveClass, isTeacherRole, stuId, displayGrade, emailKey, escHtml, openTabByKey, screenIdForRole } from './common.js';
+import { db, auth, currentUserData, getActiveClass, isTeacherRole, stuId, displayGrade, emailKey, escHtml, openTabByKey, screenIdForRole, nextLessonDate } from './common.js';
 // 💡 Банк ідей: автору — відповіді школи, адміністрації — нові звернення
 import { loadIdeaItems, markIdeasSeen } from './ideas.js';
+import { loadSkipDates } from './homework.js';
 
 export const WINDOW_DAYS = 14;
 const DAY = 86400000;
@@ -56,8 +57,12 @@ export function familyItems(d, o){
     if(c.v == null || c.v === '') continue;
     const ts = Number(c.ts) || noonOf(key);
     if(ts < from) continue;
+    // Виставлено не в день уроку (заднім числом) — кажемо, за який день
+    const day = String(key).slice(0, 10), set = c.ts ? new Date(Number(c.ts)) : null;
+    const setDay = set ? `${set.getFullYear()}-${String(set.getMonth() + 1).padStart(2, '0')}-${String(set.getDate()).padStart(2, '0')}` : day;
+    const forDay = setDay !== day ? ` · за ${new Date(noonOf(day)).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })}` : '';
     out.push({ id: `g:${subj}:${key}`, kind: 'grade', icon: '📊', ts,
-      title: `${subj}: ${displayGrade(c.v, o.cls)}${c.t === 'ТО' ? ' (тематична)' : ''}`, sub: 'нова оцінка', go: { tab: 'grades' } });
+      title: `${subj}: ${displayGrade(c.v, o.cls)}${c.t === 'ТО' ? ' (тематична)' : ''}`, sub: 'нова оцінка' + forDay, go: { tab: 'grades' } });
   }
   // Коментарі: {дата: {предмет: {t, r, ts}}}
   for(const date in (d.comments || {})) for(const subj in (d.comments[date] || {})){
@@ -76,7 +81,10 @@ export function familyItems(d, o){
     if(!has) continue;
     const ts = (v && Number(v.ts)) || noonOf(date);
     if(ts < from) continue;
-    out.push({ id: `h:${date}:${subj}`, kind: 'hw', icon: '📚', ts, title: `ДЗ: ${subj}`, sub: cut(text, 90) || 'з вкладенням', go: { tab: 'hw' } });
+    // На який день — наступний урок предмета (o.dueOf), як «зробити до» у вкладці ДЗ
+    const due = o.dueOf ? o.dueOf(date, subj) : '';
+    const dueTxt = due ? `на ${['нд','пн','вт','ср','чт','пт','сб'][new Date(noonOf(due)).getDay()]}, ${due.slice(8, 10)}.${due.slice(5, 7)}` : '';
+    out.push({ id: `h:${date}:${subj}`, kind: 'hw', icon: '📚', ts, title: `ДЗ: ${subj}${dueTxt ? ' ' + dueTxt : ''}`, sub: cut(text, 90) || 'з вкладенням', go: { tab: 'hw' } });
   }
   // Оголошення школи й свого класу, ще чинні
   // Кільком класам одразу (молодша/старша школа чи вибрані) — мапа classes
@@ -200,7 +208,10 @@ async function loadFamily(from){
     const csid = u.studentId || u.studentName || sid;
     await Promise.all(ids.map(id => val(`consent_responses/${id}/${cls}/${csid}`).then(v => { if(v) resp[id] = { [cls]: { [sid]: v } }; })));
   }
-  return familyItems({ grades, comments, hw, news, consents, consentResp: resp, talks }, { cls, sid, name: u.studentName, from, role: u.role });
+  // Свята й канікули — ті самі, що у вкладці ДЗ («зробити до …»), щоб дата збігалась
+  const skip = await (typeof loadSkipDates === 'function' ? loadSkipDates().catch(() => null) : null);
+  const dueOf = (d, s) => { try{ return window.schedule ? nextLessonDate(window.schedule, s, d, skip || []) : ''; }catch(e){ return ''; } };
+  return familyItems({ grades, comments, hw, news, consents, consentResp: resp, talks }, { cls, sid, name: u.studentName, from, role: u.role, dueOf });
 }
 
 async function loadStaff(from){
