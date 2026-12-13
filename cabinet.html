@@ -109,6 +109,8 @@
       --ok:#1E7E4A;     --ok-soft:#E8F6EF;     --ok-line:#A8DCC1;
       --warn:#9A5B00;   --warn-soft:#FFF4E0;   --warn-line:#F0CE96;   /* 5.4:1 на білому, 5.0:1 на власній підкладці */
       --danger:#C62828; --danger-soft:#FDECEA; --danger-line:#F2B8B5;
+      /* фіолетовий — групові гуртки в розкладі (зелений зайнятий перервами) */
+      --club:#6A3FB5; --club-soft:#F0E9FB; --club-line:#CDB8F0;
 
       /* ── Старі назви ──
          Модулі (director.js, teacher.js, journal.js та інші) пишуть
@@ -153,6 +155,7 @@
       --accent:#FF4076; --accent-ink:#FF8AAE; --accent-soft:#4A1A2A;
       --ok:#5CCB93; --ok-soft:#12321F; --ok-line:#28603F; --warn:#F2B552; --warn-soft:#3A2A0E; --warn-line:#6E5120;
       --danger:#FF7676; --danger-soft:#3E1818; --danger-line:#702C2C;
+      --club:#B79CFF; --club-soft:#2A1F45; --club-line:#4E3A80;
       --g6:#8AC6FF; --g5:#6DB8F2; --g4:#64D29A; --g3:#F2B552; --g2:#FF7E7E; --g1:#FFA3A3;
       --card-shadow:0 1px 2px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.45); color-scheme:dark;
     }
@@ -164,6 +167,7 @@
       --accent:#FF4076; --accent-ink:#FF8AAE; --accent-soft:#4A1A2A;
       --ok:#5CCB93; --ok-soft:#12321F; --ok-line:#28603F; --warn:#F2B552; --warn-soft:#3A2A0E; --warn-line:#6E5120;
       --danger:#FF7676; --danger-soft:#3E1818; --danger-line:#702C2C;
+      --club:#B79CFF; --club-soft:#2A1F45; --club-line:#4E3A80;
       --g6:#8AC6FF; --g5:#6DB8F2; --g4:#64D29A; --g3:#F2B552; --g2:#FF7E7E; --g1:#FFA3A3;
       --card-shadow:0 1px 2px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.45); color-scheme:dark;
       }
@@ -175,6 +179,7 @@
       --accent:#FF4076; --accent-ink:#C2185B; --accent-soft:#FFE3EB;
       --ok:#1E7E4A; --ok-soft:#E8F6EF; --ok-line:#A8DCC1; --warn:#9A5B00; --warn-soft:#FFF4E0; --warn-line:#F0CE96;
       --danger:#C62828; --danger-soft:#FDECEA; --danger-line:#F2B8B5;
+      --club:#6A3FB5; --club-soft:#F0E9FB; --club-line:#CDB8F0;
       --g6:#01579B; --g5:#0277BD; --g4:#1E7E4A; --g3:#A66200; --g2:#C62828; --g1:#8E1F1F;
       --card-shadow:0 1px 2px rgba(16,35,47,.07),0 4px 14px rgba(16,35,47,.10); color-scheme:light;
       color:var(--ink);
@@ -187,6 +192,7 @@
       --accent:#FF4076; --accent-ink:#C2185B; --accent-soft:#FFE3EB;
       --ok:#1E7E4A; --ok-soft:#E8F6EF; --ok-line:#A8DCC1; --warn:#9A5B00; --warn-soft:#FFF4E0; --warn-line:#F0CE96;
       --danger:#C62828; --danger-soft:#FDECEA; --danger-line:#F2B8B5;
+      --club:#6A3FB5; --club-soft:#F0E9FB; --club-line:#CDB8F0;
       --g6:#01579B; --g5:#0277BD; --g4:#1E7E4A; --g3:#A66200; --g2:#C62828; --g1:#8E1F1F;
       --card-shadow:0 1px 2px rgba(16,35,47,.07),0 4px 14px rgba(16,35,47,.10); color-scheme:light;
       color:var(--ink);
@@ -3709,6 +3715,24 @@
 .ui-sched .lesson-row:last-of-type{border-bottom:none;}
 .ui-sched .lesson-row.current{background:var(--brand-soft);border-radius:10px;box-shadow:none;border-bottom-color:transparent;}
 .ui-sched .lesson-row.passed{opacity:.55;}
+/* Гуртки в розкладі родини: індивідуальне — акцентним (рожевим),
+   груповий — фіолетовим (зелені — іменовані перерви, жовта — поточна). Звичайні уроки лишаються брендовими, тож гурток
+   видно з першого погляду, навіть коли він посеред дня. */
+.lesson-row.club-ind{border-left:4px solid var(--accent);background:var(--accent-soft);}
+.lesson-row.club-grp{border-left:4px solid var(--club);background:var(--club-soft);}
+.ui-sched .lesson-row.club-ind,.ui-sched .lesson-row.club-grp{border-radius:10px;margin:2px 0;padding-left:8px;}
+.ui-sched .lesson-row.club-ind{background:var(--accent-soft);}
+.ui-sched .lesson-row.club-grp{background:var(--club-soft);}
+/* Поточний урок лишається підсвіченим як поточний; тип видно по смузі зліва */
+.lesson-row.current.club-ind,.lesson-row.current.club-grp,.ui-sched .lesson-row.current.club-ind,.ui-sched .lesson-row.current.club-grp{background:var(--brand-soft);}
+.lesson-row.club-ind .lesson-num{background:var(--accent-ink);}
+.lesson-row.club-grp .lesson-num{background:var(--club);color:var(--surface);}
+.club-badge{display:inline-block;border-radius:6px;padding:1px 6px;font-size:.72rem;font-weight:800;vertical-align:middle;margin-left:5px;border:1px solid transparent;}
+.club-badge.ind{color:var(--accent-ink);border-color:var(--accent);background:var(--surface);}
+.club-badge.grp{color:var(--club);border-color:var(--club-line);background:var(--surface);}
+.wk-row.club-ind{border-left:3px solid var(--accent);padding-left:6px;background:var(--accent-soft);border-radius:6px;}
+.wk-row.club-grp{border-left:3px solid var(--club);padding-left:6px;background:var(--club-soft);border-radius:6px;}
+.club-mini{font-style:normal;font-size:.8rem;margin-left:3px;}
 .ui-fold{border-left:none;margin-bottom:12px;}
 .ui-fold summary{cursor:pointer;font-weight:800;color:var(--ink);min-height:28px;display:flex;align-items:center;}
 .ui-fold[open] summary{margin-bottom:10px;}

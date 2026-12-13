@@ -614,10 +614,15 @@ function renderDynamicSchedule(role='parent'){
     // Заміну директор зберігає за номером слота в розкладі, а не за
     // порядком у списку — тому шукаємо саме за _slot.
     const sub=subsOk&&todaySubs[l._slot];
-    html+=`<div class="lesson-row${isCurrent?' current':isPassed?' passed':''}${l._classHour?' class-hour':''}">
+    // Гурток (type 'extra') — окремим кольором: індивідуальне заняття й
+    // групове. Без extraData це гурток із каталогу — він груповий.
+    const club = l.type==='extra' ? (l.extraData&&l.extraData.format==='individual' ? 'ind' : 'grp') : '';
+    const clubBadge = club==='ind' ? ' <span class="club-badge ind">👤 індивідуальне</span>'
+                    : club==='grp' ? ' <span class="club-badge grp">👥 гурток</span>' : '';
+    html+=`<div class="lesson-row${isCurrent?' current':isPassed?' passed':''}${l._classHour?' class-hour':''}${club?' club-'+club:''}">
       <div class="lesson-num">${l._classHour?'🕘':num}</div>
       <div class="lesson-info">
-        <div class="lesson-subj">${escHtml(sn)}${sub?' <span class="sub-badge">заміна</span>':''}${l._altPending?' <span class="alt-badge pending">🔁 уточнюється</span>':(l._altOptions?' <span class="alt-badge">🔁 чергування</span>':'')}</div>
+        <div class="lesson-subj">${escHtml(sn)}${clubBadge}${sub?' <span class="sub-badge">заміна</span>':''}${l._altPending?' <span class="alt-badge pending">🔁 уточнюється</span>':(l._altOptions?' <span class="alt-badge">🔁 чергування</span>':'')}</div>
         <div class="lesson-time${l._noTime?' lesson-notime':''}">${l._noTime
             ? 'час не вказано'
             : escHtml(l.time)}${sub&&sub.subName?` · ${escHtml(sub.subName)}`:''}</div>
@@ -1817,9 +1822,10 @@ function renderWeekSchedule(prefix){
             const l = lessons[i];
             const sn = typeof l.subject==='string' ? l.subject : (l.subject?.ua || '');
             const br = breakAfter(lessons, i);
-            return `<div class="wk-row${l._break?' wk-service':''}">
+            const club = l.type==='extra' ? (l.extraData&&l.extraData.format==='individual' ? 'ind' : 'grp') : '';
+            return `<div class="wk-row${l._break?' wk-service':''}${club?' club-'+club:''}">
               <span class="wk-num">${numLabel}</span>
-              <span class="wk-subj">${escHtml(sn)}${l._altPending?' <i class="alt-mini">🔁 уточнюється</i>':(l._altOptions?' <i class="alt-mini">🔁</i>':'')}</span>
+              <span class="wk-subj">${escHtml(sn)}${club==='ind'?' <i class="club-mini ind" title="Індивідуальне заняття">👤</i>':club==='grp'?' <i class="club-mini grp" title="Груповий гурток">👥</i>':''}${l._altPending?' <i class="alt-mini">🔁 уточнюється</i>':(l._altOptions?' <i class="alt-mini">🔁</i>':'')}</span>
               <span class="wk-time${l._noTime?' lesson-notime':''}">${l._noTime?'без часу':escHtml(l.time)}</span>
             </div>`
             + (br ? `<div class="wk-break">
