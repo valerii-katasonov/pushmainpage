@@ -226,6 +226,11 @@ function buildDynamicSchedule(schedule,dayName,isToday,dateStr){
                  _noTime: parseTimeRange(r.time).start == null });
     });
   });
+  // ПАРАЛЕЛЬНІ ЗАНЯТТЯ (кілька записів в одній клітинці, напр. гурток для
+  // одних і індивідуальне для інших) — у межах слота за часом початку,
+  // інакше 14:50 стояло б над 14:30. Між слотами порядок не чіпаємо.
+  const st = l => { const v = parseTimeRange(l.time).start; return v == null ? 1e9 : v; };
+  out.sort((a, b) => a._slot - b._slot || st(a) - st(b));
   // Класна година живе окремо від розкладу — розклад цілком перезаписує
   // імпорт із Word, і дописана туди година зникла б мовчки. Тому підмішуємо
   // її аж тут, у готовий список для показу.
@@ -553,11 +558,11 @@ function renderDynamicSchedule(role='parent'){
   // список уроків, що й нижче, — лише перерахований у прості числа.
   if(window.renderNowCard){
     try{
-      const toItems=list=>{ let k=0; return (list||[]).filter(l=>!l._break).map(l=>{
-        if(!l._classHour) k++;
+      const toItems=list=>{ const nn=weekRowNumbers(list||[]); return (list||[]).map((l,i)=>[l,i]).filter(([l])=>!l._break).map(([l,i])=>{
+        const k=l._classHour?0:Number(nn[i]);
         const b=lessonBounds(l), sub=subsOk&&todaySubs[l._slot];
         return { subj: typeof l.subject==='string'?l.subject:(l.subject&&l.subject.ua)||'',
-                 start:b.start, end:b.end, num:l._classHour?0:k, classHour:!!l._classHour,
+                 start:b.start, end:b.end, num:k, classHour:!!l._classHour,
                  sub: sub ? (sub.subName||'заміна') : '' };
       }).filter(x=>x.start!=null&&x.end!=null); };
       if(showTomorrow){
@@ -583,7 +588,9 @@ function renderDynamicSchedule(role='parent'){
     return;
   }
   let html='';
-  let num = 0;                      // нумеруємо ЛИШЕ уроки, перерви — ні
+  // Нумеруємо ЛИШЕ уроки (перерви й класна година — ні), паралельні
+  // заняття однієї клітинки — одним номером. Правило спільне з тижнем.
+  const nums = weekRowNumbers(lessons);
   lessons.forEach((l,i)=>{
     const sn=typeof l.subject==='string'?l.subject:(l.subject.ua||'');
     const [startStr,endStr]=fmtTimeRange(l.time).split(' – ');
@@ -605,7 +612,7 @@ function renderDynamicSchedule(role='parent'){
     // ── Урок ──
     // Класна година не забирає номер: інакше наступний урок отримав би
     // чужий номер, і в щоденнику з розкладом на порталі вони б розійшлися.
-    if(!l._classHour) num++;
+    const num = nums[i];
     let countdown='', progress=0;
     if(isCurrent){
       countdown = `${b.end-currentMins} хв`;
@@ -1731,8 +1738,15 @@ function lessonBounds(l){
 // Проміжок між уроками i та i+1 у хвилинах; null, якщо часу немає або
 // уроки йдуть впритул
 function breakAfter(lessons, i){
-  const cur = lessonBounds(lessons[i]);
+  const cur = { ...lessonBounds(lessons[i]) };
   const nxt = lessons[i+1] ? lessonBounds(lessons[i+1]) : null;
+  // Паралельні заняття однієї клітинки: перерви між ними немає, а після
+  // групи вона рахується від того, яке закінчилося пізніше.
+  const slot = lessons[i] && lessons[i]._slot;
+  if(slot != null){
+    if(lessons[i+1] && lessons[i+1]._slot === slot) return null;
+    lessons.forEach(l => { if(l && l._slot === slot){ const e = lessonBounds(l).end; if(e != null && (cur.end == null || e > cur.end)) cur.end = e; } });
+  }
   if(cur.end == null || !nxt || nxt.start == null) return null;
   const gap = nxt.start - cur.end;
   return gap > 0 ? { mins: gap, from: cur.end, to: nxt.start } : null;
@@ -1770,11 +1784,16 @@ const WEEK_DAYS = [
 // Рахуємо лише справжні уроки. Службовим рядкам номер не потрібен: у них
 // і так написано, що це — «Обід», «Перерва», «Класна година».
 export function weekRowNumbers(list){
-  let n = 0;
+  // Паралельні заняття в одній клітинці розкладу (той самий _slot) —
+  // це один урок за номером, а не два: гурток і індивідуальне на 7-му
+  // уроці обидва «7», інакше наступний урок отримав би чужий номер.
+  let n = 0, lastSlot;
   return (list || []).map(l => {
     if(l && l._classHour) return '🕘';
     if(l && l._break) return '·';
-    n++;
+    const slot = l ? l._slot : undefined;
+    if(!(slot != null && slot === lastSlot)) n++;
+    lastSlot = slot;
     return String(n);
   });
 }
