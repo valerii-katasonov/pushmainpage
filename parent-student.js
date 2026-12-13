@@ -687,6 +687,9 @@ export async function loadTextbooksForParent(role='parent'){
 // Дата → «РРРР-ММ-ДД» локальним часом. toISOString() тут не годиться:
 // він переводить у UTC і на вечірніх годинах зсуває день назад.
 const iso=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+// «РРРР-ММ-ДД» → локальна північ. new Date('2026-12-23') дає північ UTC
+// (01:00 у Варшаві), і порівняння з кінцем місяця (31.12 00:00) губило 31-ше.
+const localDay=(str)=>{const [Y,M,D]=String(str).slice(0,10).split('-').map(Number);return new Date(Y,M-1,D);};
 window.renderParentCalendar=async function(role='parent'){
   const prefix=role==='student'?'s':'p';
   const monthInput=document.getElementById(`${prefix}-cal-month-select`);
@@ -729,8 +732,8 @@ window.renderParentCalendar=async function(role='parent'){
   const breakSpans=[];   // цілі періоди — для списку під календарем
   allBreaks.forEach(b=>{
     if(!b.startDate||!b.endDate||!classMatches(b.classes))return;
-    const s=new Date(b.startDate)<monthStart?monthStart:new Date(b.startDate);
-    const e=new Date(b.endDate)>monthEnd?monthEnd:new Date(b.endDate);
+    const s=localDay(b.startDate)<monthStart?monthStart:localDay(b.startDate);
+    const e=localDay(b.endDate)>monthEnd?monthEnd:localDay(b.endDate);
     if(s>e)return;
     breakSpans.push({ title:b.title||'Канікули', from:b.startDate, to:b.endDate, sort:iso(s) });
     for(let cur=new Date(s);cur<=e;cur.setDate(cur.getDate()+1)){
@@ -1912,7 +1915,7 @@ async function renderYearCalendar(role){
   });
   breaks.forEach(b => {
     if(!b.startDate || !b.endDate || !mine(b.classes)) return;
-    for(let cur = new Date(b.startDate); cur <= new Date(b.endDate); cur.setDate(cur.getDate()+1)) mark(iso(cur), 'brk');
+    for(let cur = localDay(b.startDate), end = localDay(b.endDate); cur <= end; cur.setDate(cur.getDate()+1)) mark(iso(cur), 'brk');
     events.push({ kind:'brk', sort:b.startDate,
                   when:`${humanDay(b.startDate)} – ${humanDay(b.endDate)}`, title:b.title || 'Канікули' });
   });
