@@ -4953,7 +4953,15 @@ window.downloadReportCard=async function(cls,studentName){
         const rec=byStudent[sid]||byStudent[studentName];
         return `<td class="rc-val">${rec&&rec.value?escHtml(displayGrade(rec.value,cls,!!scales[s]?.max)):'—'}</td>`;
       }).join('')+'</tr>').join('');
-    holder.innerHTML=`<div class="rc-page">
+    // Табель у стилі школи (class-report.js) — той самий, що й у пакетному
+    // вивантаженні класним керівником. Без модуля — простий, як раніше.
+    if(typeof window.reportCardPageHtml==='function'){
+      holder.innerHTML=window.reportCardPageHtml({studentName,cls,birthDate:card.birthDate||'',year:ACADEMIC_YEAR_ID_LOCAL,
+        sems:semIds.map(id=>({id,name:sems[id]?.name||id})),subjects:subjects.map(s=>({name:s,key:s})),teacher:'',
+        valueOf:(id,s)=>{const b=(all[id]||{})[s]||{};const rec=b[sid]||b[studentName];return rec&&rec.value?displayGrade(rec.value,cls,!!scales[s]?.max):'';}});
+      const lg=holder.querySelector&&holder.querySelector('img.tb-logo');
+      if(lg&&!lg.complete)await new Promise(r=>{lg.onload=lg.onerror=r;});
+    }else holder.innerHTML=`<div class="rc-page">
       <div class="rc-head">
         <div class="rc-title">Табель успішності</div>
         <div class="rc-school">Push School Warsaw · ${escHtml(ACADEMIC_YEAR_ID_LOCAL)} н.р.</div>

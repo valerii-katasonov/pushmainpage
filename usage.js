@@ -35,7 +35,7 @@ export const USAGE_SINCE = '2026-11-15';
 export const FEATURES = [
   { k:'qj',        l:'⚡ Швидкий журнал',          fn:['openQuickJournal','saveQuickJournal'], au:['quick_journal'] },
   { k:'work',      l:'📝 Оцінки за роботу',        fn:['openGroupGrades'],           au:['group_grades'] },
-  { k:'journal',   l:'📖 Журнал',                   fn:['openJournalModal','openJournalForGrading','openSemesterGrades','saveSemesterGrades'], au:['grade_set','grade_del','semester_grade'] },
+  { k:'journal',   l:'📖 Журнал',                   fn:['openJournalModal','openJournalForGrading','openSemesterGrades','saveSemesterGrades','openSemesterCell','openClassReport'], au:['grade_set','grade_del','semester_grade'] },
   { k:'att',       l:'🚨 Відвідуваність',           fn:['teacherMarkAbsent','setAttDate'],       au:['attendance','attendance_clear'] },
   { k:'topic',     l:'✏️ Тема уроку',               fn:['saveLessonTopic'],                      au:[] },
   { k:'hw',        l:'📚 Домашнє завдання',         fn:['saveHomework','hwdSave','doHwCopy','openHwCopy'], au:['homework'] },

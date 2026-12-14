@@ -399,7 +399,7 @@ window.renderSemesterTable=async function(){
              ${LEVELS.map(level=>`<option value="${level.v}" ${choice===level.v?'selected':''}>${level.v} — ${level.label}</option>`).join('')}
            </select>`
         : `<input type="text" class="sem-in" id="sem-${escHtml(st.sid)}" value="${escHtml(choice)}"
-             data-auto="${escHtml(auto)}" data-sid="${escHtml(st.sid)}" data-name="${escHtml(st.nm)}" maxlength="${String(scaleMax).length}">`;
+             data-auto="${escHtml(auto)}" data-original="${escHtml(cur)}" data-sid="${escHtml(st.sid)}" data-name="${escHtml(st.nm)}" maxlength="${String(scaleMax).length}">`;
       if(cur)filled++;
       const changed=saved[st.sid]&&saved[st.sid].auto&&String(saved[st.sid].auto)!==String(saved[st.sid].value);
       rows+=`<tr>
@@ -457,6 +457,13 @@ window.saveSemesterGrades=async function(){
       all[`student_semester/${cls}/${sid}/${semId}/${subj}`]=patch[sid]?{value:patch[sid].value}:null;
     }
     await update(ref(db),all);
+    // Пуш родині — лише за поставлені або змінені оцінки (semester-col.js
+    // робить так само для стовпця 🎓 у журналі)
+    if(window.notifyEvent){
+      const semName=semCache[semId]?.name||'';
+      inputs.forEach(i=>{const p=patch[i.dataset.sid];if(p&&p.value!==(i.dataset.original||''))
+        window.notifyEvent('semester',{class:cls,studentName:i.dataset.name,subject:subj,value:`${p.value}${semName?' · '+semName:''}`});});
+    }
     logAction('semester_grade',{cls,subject:subj,value:`${semCache[semId]?.name||semId}: ${n} оц.`+(manual?`, змінено вручну: ${manual}`:'')});
     showToast(`✅ Підсумкові збережено (${n})`);
     window.renderSemesterTable();
@@ -906,7 +913,7 @@ window.renderJournalTable=async function(){
       const thN=topics.thematic.map(x=>x.n).filter(n=>n!==null);
       const thLine=thN.length?`<br><span style="font-size:.72em;color:var(--brand-deep);" data-tip="Середнє арифметичне тематичних у видимому періоді">📘 ${(thN.reduce((a,b)=>a+b,0)/thN.length).toFixed(2)}</span>`:'';
       // Ім'я — кнопка: відкриває картку учня 360° (student-360.js)
-      let rowHtml=`<tr><td class="sn" title="${escHtml(st.nm)}"><button type="button" class="sn-link" onclick="openStudent360('${cls}','${escJs(st.sid)}',event)">${escHtml(st.nm)}</button></td>`;
+      let rowHtml=`<tr data-sid="${escHtml(st.sid)}"><td class="sn" title="${escHtml(st.nm)}"><button type="button" class="sn-link" onclick="openStudent360('${cls}','${escJs(st.sid)}',event)">${escHtml(st.nm)}</button></td>`;
       dateCols.forEach(({ds,key,slot,ym,lessonKey,firstKey})=>{
         const isToday=ds===localDateString;
         // «Весь день» — у кожному стовпці дня; відмітка за уроком — у своєму.
@@ -939,6 +946,11 @@ window.renderJournalTable=async function(){
     });
     tbody+='</tbody>';
     table.innerHTML=thead+tbody;
+    // 🎓 Семестрова прямо в журналі (semester-col.js): стовпці дописуються
+    // після рендеру, коли дочитано семестри, — журнал на них не чекає.
+    if(window.addJournalSemesterCols)window.addJournalSemesterCols({table,cls,subj,months,students,canEdit,
+      numeric:journalNumericScale,scaleMax:journalScaleMax,isCurrent:()=>request===journalRenderSeq,
+      refit:()=>{if(journalZoomIsAuto){journalZoomLevel=computeJournalFitPercent();applyJournalZoom();}}});
     // Phase 9: recompute fit-to-width on every render UNLESS the teacher has manually
     // zoomed (journalZoomIsAuto===false) — see journalZoomOut/In/Fit above.
     if(journalZoomIsAuto)journalZoomLevel=computeJournalFitPercent();
