@@ -40,7 +40,7 @@ const { noSchool } = require('./lib/meal-ledger-core');
 //     сервер і так звіряє з записом у базі.
 const FAMILY_ROLES = new Set(['parent', 'student']);
 const KITCHEN_SENDERS = new Set(['kitchen', 'kitchen_admin', 'director', 'administrator']);
-const STAFF_TYPES = new Set(['news', 'reminder', 'grade', 'absence', 'late', 'comment', 'homework',
+const STAFF_TYPES = new Set(['news', 'reminder', 'grade', 'semester', 'absence', 'late', 'comment', 'homework',
                              'retake_reply', 'retake_date', 'talk_reply']);
 function mayNotify(type, roles, probe) {
   if (!roles.length) return false;
@@ -678,6 +678,11 @@ const EVENTS = {
   // оцінки заднім числом, і батьки думали, що це за сьогоднішній урок.
   // p.day — лише коли дата не сьогоднішня (див. build вище).
   grade:      (p) => ({ title: '📊 Нова оцінка', body: `${p.subject || 'Предмет'}: ${p.value || ''}`.trim() + (p.day ? ` · за ${p.day}` : ''), tag: 'grade' }),
+  // Семестрова (журнал → стовпець 🎓 або «Підсумкові оцінки»). value вже
+  // з назвою семестру: «9 · I семестр». Тег — свій на дитину й предмет:
+  // семестрові з кількох предметів чи двох дітей не заміняють одна одну,
+  // а виправлення тієї ж оцінки заміняє попереднє сповіщення.
+  semester:   (p) => ({ title: '🎓 Семестрова оцінка', body: `${p.subject || 'Предмет'} — ${p.value || ''}`.trim(), tag: 'semester-' + (p.subjTag || 'x') }),
   absence:    (p) => ({ title: '🚨 Відсутність на уроці', body: `Учитель відмітив відсутність${p.subject ? ' — ' + p.subject : ''}`, tag: 'absence' }),
   late:       (p) => ({ title: '⏰ Запізнення на урок', body: `Учитель відмітив запізнення${p.subject ? ' — ' + p.subject : ''}`, tag: 'late' }),
   // СПЕРШУ — ХТО, ПОТІМ — ЩО. Учитель на уроці бачить сповіщення краєм ока:
@@ -824,7 +829,10 @@ exports.handler = async (event) => {
     // заважає; інший день (зазвичай завтра) показуємо.
     day: reportDate && reportDate !== warsawToday()
       ? reportDate.slice(8, 10) + '.' + reportDate.slice(5, 7) : '',
-    tagKey: crypto.createHash('sha1').update(cls + '|' + studentName).digest('hex').slice(0, 12)
+    tagKey: crypto.createHash('sha1').update(cls + '|' + studentName).digest('hex').slice(0, 12),
+    // Дитина + предмет: двоє дітей в одній родині з тієї ж математики —
+    // два різні сповіщення; виправлена оцінка того ж предмета — заміняє стару
+    subjTag: crypto.createHash('sha1').update(cls + '|' + studentName + '|' + String(body.subject || '')).digest('hex').slice(0, 12)
   });
 
   if (!body.idToken) return fail(401, 'Немає підтвердження входу — оновіть сторінку й увійдіть знову', origin);
@@ -956,6 +964,7 @@ exports.handler = async (event) => {
     const TAB_BY_TYPE = {
       news:     'news',     // оголошення — вкладка «Новини» (і в батьків, і в учня)
       grade:    'grades',
+      semester: 'grades',
       absence:  'day',
       late:     'day',
       attendance_report: 'att',   // «Сьогодні» і одразу до блоку відвідуваності
