@@ -2418,6 +2418,12 @@ window.switchChild=async function(idx){
   if(k.studentName===currentUserData.studentName&&k.class===currentUserData.class)return;
   // Знімаємо таймер розкладу попередньої дитини
   if(parentLessonInterval)clearInterval(parentLessonInterval);
+  // ПІДПИСКИ НА ОЦІНКИ ЗНІМАЄМО ДО ЗМІНИ ПРОФІЛЮ. Правила пускають до
+  // student_grades/{клас}/{дитина} лише за поточною дитиною в users/{uid}.
+  // Щойно профіль перемикається, база відкликає відкриту підписку на
+  // попередню дитину — і та встигала показати червоне «permission_denied»
+  // на пів секунди, поки не приїжджали оцінки нової.
+  if(window.resetGradesCache) window.resetGradesCache();
   currentUserData.studentName=k.studentName;
   // Ідентифікатор із прив'язки — теж копія, і теж застаріває, коли учня
   // перезаводять у списку класу. Список класу тут головніший: беремо з

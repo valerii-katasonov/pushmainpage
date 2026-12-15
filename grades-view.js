@@ -124,7 +124,11 @@ function subscribeMirror(cls,sid){
   offMirror=drop(offMirror); subKeyMirror=key; gvMirror=null;
   offMirror=onValue(ref(db,`student_grades/${cls}/${sid}`),
     snap=>{ gvMirror=snap.exists()?(snap.val()||{}):{}; gvError=''; paintWeek(); paintSubject(); paintJournal(); },
-    err=>{ gvError=err&&err.message||'база відмовила'; paintWeek(); paintSubject(); paintJournal(); });
+    err=>{
+      // Відмова від підписки, яку вже замінили (перемкнули дитину), — не
+      // наша: показувати її над оцінками нової дитини не можна
+      if(subKeyMirror!==key) return;
+      gvError=err&&err.message||'база відмовила'; paintWeek(); paintSubject(); paintJournal(); });
 }
 
 // КОМЕНТАРІ — З ДЗЕРКАЛА ДИТИНИ (09.10.2026).
