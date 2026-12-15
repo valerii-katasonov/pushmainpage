@@ -460,12 +460,26 @@ function formatClassesLabel(classes){if(classes==='all')return '🌟 Усі кл
 window.loadAcademicYear=function(){const lbl=document.getElementById('ay-year-label');if(lbl)lbl.innerText=ACTIVE_YEAR;window.fillYearSelect();window.fillCopyFromSelect();loadSemesters();loadBreaks();loadHolidays();};
 // --- Семестри ---
 function loadSemesters(){get(ref(db,`academic_year/${ACTIVE_YEAR}/semesters`)).then(snap=>{const c=document.getElementById('ay-semesters-list');if(snap.exists()){const d=snap.val();let h='';for(let id in d){const s=d[id];h+=`<div style="background:var(--surface);padding:9px 11px;border-radius:8px;border:1px solid var(--warn-line);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;"><div><b>${escHtml(s.name)}</b><br><span style="font-size:.78rem;color:var(--ink-3);">${(s.startDate||'').split('-').reverse().join('.')} — ${(s.endDate||'').split('-').reverse().join('.')}</span></div><button aria-label="Видалити семестр" onclick="removeSemester('${id}')" style="background:var(--danger);color:var(--on-fill);width:auto;padding:6px 10px;margin:0;border-radius:7px;font-size:.78rem;">🗑</button></div>`;}c.innerHTML=h||'<p class="empty-msg">Семестрів ще немає.</p>';}else c.innerHTML='<p class="empty-msg">Семестрів ще немає.</p>';});}
+// Навчальний рік «2026-2027» = 01.08.2026 – 31.07.2027 (межа серпень, як у getAcademicYearId)
+export function semesterOutsideYear(startDate,endDate,year){
+  const m=/^(\d{4})-(\d{4})$/.exec(String(year||''));
+  if(!m)return '';
+  const from=`${m[1]}-08-01`, to=`${m[2]}-07-31`;
+  if(startDate>=from&&endDate<=to)return '';
+  const d=x=>x.split('-').reverse().join('.');
+  return `Семестр ${d(startDate)} – ${d(endDate)} не належить до ${year} н.р. (${d(from)} – ${d(to)}).\n\nОберіть угорі потрібний навчальний рік і додайте семестр там.`;
+}
 window.addSemester=async function(){
   const name=document.getElementById('ay-sem-name').value.trim();
   const startDate=document.getElementById('ay-sem-start').value;
   const endDate=document.getElementById('ay-sem-end').value;
   if(!name||!startDate||!endDate)return alert("Заповніть усі поля!");
   if(startDate>endDate)return alert("Дата початку пізніше дати завершення!");
+  // Семестр має лежати в обраному навчальному році (серпень–липень). Інакше
+  // він потрапляє не в той рік — так I і II семестри 2026–2027 опинилися
+  // в 2025-2026, і журнал та табелі їх не бачили.
+  const bad=semesterOutsideYear(startDate,endDate,ACTIVE_YEAR);
+  if(bad)return alert(bad);
   await push(ref(db,`academic_year/${ACTIVE_YEAR}/semesters`),{name,startDate,endDate});
   document.getElementById('ay-sem-name').value='';document.getElementById('ay-sem-start').value='';document.getElementById('ay-sem-end').value='';
   showToast("✅ Семестр додано!");loadSemesters();

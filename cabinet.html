@@ -290,6 +290,17 @@
     .g-cell.g-sem{box-shadow:0 0 0 2px var(--accent) inset;font-weight:900;}
     .g-cell.g-sem-empty .sem-sug{color:var(--ink-3);font-size:.85em;font-weight:700;}
     .sem-none{color:var(--ink-3);}
+    /* Підказка семестрової — ЛІВОРУЧ від клітинки. Стовпець стоїть біля
+       правого краю, перед закріпленим «середнім»: звичайна підказка над
+       клітинкою вилазила праворуч за край журналу, а в першому рядку
+       ховалася під липкою шапкою. Ліворуч — місце завжди є. */
+    .journal-table td.sem-col:hover,.journal-table td.sem-col:focus-within{z-index:7;}
+    .journal-table td.sem-col [data-tip]:hover::after,.journal-table td.sem-col [data-tip]:focus-visible::after{
+      bottom:auto;top:50%;left:auto;right:calc(100% + 8px);transform:translateY(-50%);
+      white-space:normal;width:max-content;max-width:260px;text-align:left;line-height:1.35;}
+    .journal-table td.sem-col [data-tip]:hover::before,.journal-table td.sem-col [data-tip]:focus-visible::before{
+      bottom:auto;top:50%;left:auto;right:calc(100% - 2px);transform:translateY(-50%);
+      border-top-color:transparent;border-left-color:var(--ink-2);}
     .j-add-thematic{font-size:.8em;}
     .type-btn.type-btn-thematic{border-color:var(--brand-deep);color:var(--brand-deep);}
     .type-btn.type-btn-thematic.active{background:var(--brand-deep);color:var(--surface);}
