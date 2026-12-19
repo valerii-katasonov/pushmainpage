@@ -1839,9 +1839,11 @@ window.linkParent=async function(){
     }catch(err){ profileSynced = false; }
     const syncNote = profileSynced ? ''
       : '\n\nПрофіль батьків оновиться, коли вони наступного разу зайдуть у портал.';
+    // Лист батькам — одразу після привʼязки (common.js → inviteParent)
+    const mailNote = typeof window.inviteParent==='function' ? '\n\n'+await window.inviteParent(raw) : '';
     alert((total>1
       ? `✅ Додано. Тепер до ${raw} привʼязано дітей: ${total}. Батьки зможуть перемикатися між ними у профілі.`
-      : `✅ Email привʼязано!`) + syncNote);
+      : `✅ Email привʼязано!`) + syncNote + mailNote);
     document.getElementById('parent-email').value='';
   }catch(err){
     // Найімовірніша відмова — не свій клас. Кажемо це словами, а не кодом.

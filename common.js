@@ -4195,6 +4195,28 @@ export function renderPushWarning(containerId){
 }
 window.renderPushWarning=renderPushWarning;
 window.notifyEvent=notifyEvent;
+// ЗАПРОШЕННЯ БАТЬКІВ (17.12.2026). Після привʼязки пошти до дитини сервер
+// надсилає лист: тим, хто ще не входив, — «Задати пароль», тим, хто вже
+// користується порталом, — «додано дитину» (netlify/functions/parent-invite.js).
+// Повертає рядок для повідомлення школі. Ніколи не кидає: привʼязка вже
+// збережена, і невдалий лист не робить її невдалою.
+export async function inviteParent(email){
+  try{
+    const idToken=await authIdToken();
+    const r=await fetch('/.netlify/functions/parent-invite',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email,idToken})});
+    let d={}; try{ d=await r.json(); }catch(e){}
+    if(r.ok&&d.sent) return d.kind==='notice'
+      ? '📧 Батьки вже користуються порталом — їм надіслано лист, що додано дитину.'
+      : '📧 Батькам надіслано лист-запрошення: за посиланням вони задають пароль і входять.';
+    if(r.ok&&d.code==='recent') return '📧 Лист на цю адресу вже надсилали кілька хвилин тому — повторно не шлемо.';
+    if(r.ok&&d.kind==='notice') return 'ℹ️ Батьки вже користуються порталом — дитину побачать при наступному вході.';
+    return '⚠️ Лист батькам не надіслано. Вони можуть увійти самі: push.school → «Перший вхід? Встановити пароль».';
+  }catch(e){
+    return '⚠️ Лист батькам не надіслано. Вони можуть увійти самі: push.school → «Перший вхід? Встановити пароль».';
+  }
+}
+window.inviteParent=inviteParent;
 
 // ══════════ СПІЛЬНА СІТКА ПІД УСІ ЗАПИСИ В БАЗУ ══════════
 //

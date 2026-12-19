@@ -2233,9 +2233,9 @@
        колонці, а оцінки й «↻ Перездати» стоять рівним стовпцем. Раніше на
        телефоні кнопка перескакувала під оцінку, і в кожному рядку все
        стояло по-різному. */
-    .fin-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:6px 0;font-size:.85rem;border-bottom:1px solid var(--line-soft);}
+    .fin-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:0;font-size:.85rem;border-bottom:1px solid var(--line);}
     .fin-row:last-of-type{border-bottom:none;}
-    .fin-row>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.3;}
+    .fin-row>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.3;display:flex;align-items:center;padding:8px 10px 8px 0;}
     #btn-hw-copy{width:auto;margin:0;padding:8px 14px;font-size:.82rem;font-weight:700;border:none;border-radius:9px;cursor:pointer;background:var(--brand-soft);color:var(--brand-deep);border:1px solid var(--brand-line);}
     #btn-hw-copy:hover{background:var(--brand-deep);color:var(--on-fill);}
     .hw-copy-opt{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;font-size:.86rem;cursor:pointer;}
@@ -2379,9 +2379,12 @@
     .rt-sem-note{font-size:.76rem;color:var(--ink-3);line-height:1.45;margin:10px 0 0;}
     /* Оцінка й кнопка/стан — двома колонками сталої ширини: оцінки стоять
        одна під одною, навіть коли поруч «⏳ подано» вужче за «↻ Перездати» */
-    .fin-grade{display:grid;grid-template-columns:2.3em minmax(8.6em,auto);align-items:center;gap:8px;}
-    .fin-grade>.g-cell{text-align:center;justify-self:center;}
-    .fin-grade>.rt-slot{justify-self:start;}
+    /* Таблиця: вертикальні лінії між предметом, оцінкою й кнопкою — на всю
+       висоту рядка, щоб стовпці не зливалися */
+    .fin-grade{display:grid;grid-template-columns:3.4em minmax(9.4em,auto);align-items:stretch;}
+    .fin-c{display:flex;align-items:center;border-left:1px solid var(--line);padding:6px 8px;}
+    .fin-v{justify-content:center;}
+    .fin-act{justify-content:flex-start;padding-right:0;}
     .rt-pill,.rt-chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:999px;font-size:.82rem;font-weight:700;line-height:1;white-space:nowrap;border:1px solid var(--line);background:var(--surface-2);color:var(--ink-3);}
     .rt-pill{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-line);transition:background .15s,color .15s;}
     .rt-pill .rt-ic{font-size:1rem;}

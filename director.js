@@ -1281,6 +1281,9 @@ window.directorLinkParent=async function(){
       }
     }
     logAction('parent_link',{cls,target:stNm,value:raw,role});
+    // Лист батькам — запрошення або «додано дитину» (common.js → inviteParent).
+    // Не чекаємо: тост про привʼязку показуємо одразу, про лист — окремо.
+    if(typeof window.inviteParent==='function') window.inviteParent(raw).then(m=>showToast(m));
     showToast(kids.length>1?`✅ Прив'язано. Дітей у профілі: ${kids.length}`:'✅ Прив\'язано. Кабінет батьків додано до цього акаунта');
     document.getElementById('pl-email').value='';
     window.loadParentsOverview();

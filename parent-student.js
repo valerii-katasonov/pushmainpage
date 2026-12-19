@@ -1085,7 +1085,7 @@ export async function renderFinalGrades(containerId,cls,studentName){
       html+=`<div class="fin-title">🎓 ${escHtml(sems[semId]?.name||semId)}</div>`+
         rows.map(r=>`<div class="fin-row">
           <span>${escHtml(r.subj)}</span>
-          <span class="fin-grade"><span class="g-cell ${scales[r.subj]?.max?'g-scale':gradeClass6(r.v)}" style="padding:3px 9px;">${escHtml(displayGrade(r.v,cls,!!scales[r.subj]?.max))}</span>${window.retakeSemBtn?window.retakeSemBtn(cls,r.subj,`sem_${semId}`,r.v,r.key):''}</span>
+          <span class="fin-grade"><span class="fin-c fin-v"><span class="g-cell ${scales[r.subj]?.max?'g-scale':gradeClass6(r.v)}" style="padding:3px 9px;">${escHtml(displayGrade(r.v,cls,!!scales[r.subj]?.max))}</span></span><span class="fin-c fin-act">${window.retakeSemBtn?window.retakeSemBtn(cls,r.subj,`sem_${semId}`,r.v,r.key):''}</span></span>
         </div>`).join('');
     }
     if(!html){box.style.display='none';return;}
