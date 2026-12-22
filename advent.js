@@ -900,7 +900,7 @@ function awardSelect(st, w){
   return `<select class="adv-w-pk" data-a="win-pick" data-cls="${escHtml(w.cls)}" data-sid="${escHtml(w.sid)}" aria-label="Приз: ${escHtml(w.name)}">
     <option value=""${cur === '' ? ' selected' : ''}>${escHtml(drawn.prize || '⚠️ бракувало призу')}</option>
     ${cur === '__cur' ? `<option value="__cur" selected>${escHtml(w.a.prize || '')}</option>` : ''}
-    ${groups.map(g => `<optgroup label="${TIER_SHORT[g.tier]}">${g.items.map(o => `<option value="${escHtml(o.v)}"${o.v === cur ? ' selected' : ''}${o.off ? ' disabled' : ''}>${escHtml(o.name)}${o.left === null ? '' : ` (лиш. ${o.left})`}</option>`).join('')}</optgroup>`).join('')}
+    ${groups.map(g => `<optgroup label="${TIER_SHORT[g.tier]}">${g.items.map(o => `<option value="${escHtml(o.v)}"${o.v === cur ? ' selected' : ''}${o.off ? ' disabled' : ''}>${escHtml(o.name)}${o.left === null || o.v === cur ? '' : ` (лиш. ${o.left})`}</option>`).join('')}</optgroup>`).join('')}
     <option value="__other">Інше…</option></select>`;
 }
 function winnersOf(st){
@@ -911,7 +911,7 @@ function winnersOf(st){
 }
 const winRows = (st, winners) => winners.map(w => `<div class="adv-adm-w"><span>${escHtml(w.name)}</span><span>${escHtml(clsLabel(w.cls))}</span>
         <span class="adv-tier ${w.a.tier}">${TIER_SHORT[w.a.tier] || ''}</span><span>${w.a.tier === 'none' ? 'подяка' : awardSelect(st, w)}</span>
-        <span>${w.a.prize ? (w.a.given ? '✓ вручено' : 'ні') : ''}</span></div>`).join('');
+        <span>${w.a.prize ? (w.a.given ? '✓ вручено' : 'не вручено') : ''}</span></div>`).join('');
 // Лише список призів і залишки: прокрутка вікна й списку лишається на місці
 function repaintWinners(st){
   const box = st.ov.querySelector('.adv-adm-win'); if(!box) return;
