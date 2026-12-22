@@ -3,7 +3,7 @@
 // ══════════════════════════════════════════════════════════════════
 //
 // Календар: віконця 1–21 грудня — по іграшці на ялинку; 22-ге (останній
-// навчальний день) — зірка й приз. Розіграш — 22 грудня о 7:00 за
+// навчальний день) — зірка й приз. Підсумок — 22 грудня о 9:00 за
 // Варшавою, щоб класні керівники вручили призи того ж дня.
 //
 // Рівень призу — від того, скільки іграшок на ялинці: золотий, срібний,
@@ -28,8 +28,9 @@ const TIER_ORDER = ['gold', 'silver', 'bronze'];
 // Початок 1 грудня за Варшавою (у грудні це UTC+1) — та сама мітка, що
 // директор записує в advent_cfg/start і за якою правила бази відкривають віконця
 const startMs = year => Date.UTC(Number(year), 11, 1) - 3600000;
-// Розіграш: 22 грудня о 7:00 за Варшавою
-const drawAtMs = year => Date.UTC(Number(year), 11, 22, 6, 0);
+// Підсумок для всіх: 22 грудня о 9:00 за Варшавою (хто вже відкрив останнє
+// віконце, приз отримує одразу — isFinal, advent-claim.js)
+const drawAtMs = year => Date.UTC(Number(year), 11, 22, 8, 0);
 
 function tierOf(count, tiers) {
   const t = { ...DEFAULT_TIERS, ...(tiers || {}) };
@@ -45,6 +46,16 @@ function countOpened(rec) {
   let n = 0;
   for (let d = 1; d <= DOORS; d++) if (typeof rec['d' + d] === 'number') n++;
   return n;
+}
+
+// РАХУНОК ОСТАТОЧНИЙ — приз можна визначати одразу (22.12.2026). Відкрито
+// 21-ше, а 20-те теж відкрито або вже згоріло (настало 22-ге). Після
+// загального підсумку (9:00) остаточний він у всіх, хто має хоч одну іграшку.
+function isFinal(rec, now, year) {
+  if (!countOpened(rec)) return false;
+  if (now >= drawAtMs(year)) return true;
+  const D = Math.floor((now - startMs(year)) / DAY) + 1;
+  return typeof rec.d21 === 'number' && (typeof rec.d20 === 'number' || D >= 22);
 }
 
 const classNum = cls => parseInt(String(cls).replace('class_', ''), 10) || 0;
@@ -109,4 +120,4 @@ function planDraw({ students, opens, awards, prizes, tiers, rnd, now }) {
   return { awards: out, left, stats, total: kids.length };
 }
 
-module.exports = { DAY, DOORS, DEFAULT_TIERS, startMs, drawAtMs, tierOf, countOpened, fitsClass, pickPrize, planDraw };
+module.exports = { DAY, DOORS, DEFAULT_TIERS, startMs, drawAtMs, tierOf, countOpened, isFinal, fitsClass, pickPrize, planDraw };
