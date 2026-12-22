@@ -1,6 +1,6 @@
 // 🎄 Кнопка директора «Розіграти зараз» — запасний вхід, якщо розіграш
 // за розкладом (advent-draw.js) не відбувся. Лише адміністрація, лише після
-// 22 грудня 7:00 (це перевіряє сам runDraw).
+// 22 грудня 9:00 (це перевіряє сам runDraw).
 const { ALLOWED_HOSTS } = require('./lib/site');
 const { verifyIdToken, rolesOf } = require('./lib/auth');
 const { accessToken, readDb, runDraw } = require('./lib/advent-run');
