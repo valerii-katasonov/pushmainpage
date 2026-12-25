@@ -27,10 +27,15 @@
 // ═══════════════════════════════════════════════════════════════
 import { ref, set, get, child, push, remove, update, query, orderByKey, limitToLast }
   from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
-import { db, auth, currentUserData, showToast, escHtml, escJs, logAction,
+import { db, auth, currentUserData, showToast, escHtml, escJs, linkifyExternal, logAction,
          notifyEvent, isTeacherRole, getActiveClass, teacherAccessMatrix } from './common.js';
 
 const FEED_LIMIT = 30;
+// ПОСИЛАННЯ В ОГОЛОШЕННЯХ НАТИСКАЮТЬСЯ (25.12.2026) — тим самим кодом, що й
+// у чаті (common.js → linkifyExternal): спершу екрануємо, потім обгортаємо
+// лише http(s):// і www. Перед стороннім сайтом портал питає «Перейти?».
+const newsText = t => linkifyExternal(escHtml(t)).replace(/\n/g, '<br>');
+const HAS_LINK = /(?:https?:\/\/|www\.)\S/i;
 
 // Кольори карток — лише з палітри порталу (токени в cabinet.html).
 // Червоний навмисно не пропонуємо: він означає «Важливе».
@@ -242,8 +247,8 @@ export async function renderNewsFeed(containerId){
           <span class="nw-time">${escHtml(timeAgo(a.ts||0))}</span>
           ${expDateTxt}
         </div>
-        ${a.title ? `<h4 class="nw-title">${escHtml(a.title)}</h4>` : ''}
-        <div class="nw-text">${escHtml(a.text).replace(/\n/g,'<br>')}</div>
+        ${a.title ? `<h4 class="nw-title">${linkifyExternal(escHtml(a.title))}</h4>` : ''}
+        <div class="nw-text">${newsText(a.text)}</div>
         ${folded?'<button type="button" class="nw-more" aria-expanded="false" onclick="toggleNewsItem(this)">Розгорнути</button>':''}
         <div class="nr-bar" data-nid="${escHtml(a.id)}"></div>
         <div class="nw-foot">
@@ -382,7 +387,10 @@ function adminCard(a, now, uid, role){
   // Без заголовка — заголовком стає перше речення, якщо воно коротке
   // («Шановні батьки!»). Різати текст посеред слова не можна: картка
   // почнеться з «…ого Миколая».
-  const first = a.title ? null : text.match(/^\s*([^\n]{2,90}?[.!?…])(?=\s|$)/);
+  // Речення з посиланням заголовком не робимо: заголовок картки — кнопка,
+  // і посилання в ньому не натискалося б.
+  const m1 = a.title ? null : text.match(/^\s*([^\n]{2,90}?[.!?…])(?=\s|$)/);
+  const first = m1 && !HAS_LINK.test(m1[1]) ? m1 : null;
   const head = a.title || (first ? first[1] : '');
   const rest = a.title ? text : (first ? text.slice(first[0].length) : text).trim();
   const when = new Date(a.ts || 0).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -395,7 +403,7 @@ function adminCard(a, now, uid, role){
       <span class="nwa-time" title="${escHtml(when)}">${escHtml(timeAgo(a.ts || 0))}</span>
       <span class="nwa-chev" aria-hidden="true"></span>
     </button>
-    ${rest ? `<div class="nw-text nwa-text">${escHtml(rest).replace(/\n/g, '<br>')}</div>` : ''}
+    ${rest ? `<div class="nw-text nwa-text">${newsText(rest)}</div>` : ''}
     <div class="nwa-meta">
       <span class="nw-author">${escHtml(a.authorName || 'Школа')} · ${escHtml(when)}</span>${exp}
       ${a.remindedAt ? `<span class="nwa-rem" title="Коли востаннє нагадали">🔔 ${escHtml(new Date(a.remindedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</span>` : ''}
@@ -471,8 +479,8 @@ export async function renderFreshNews(containerId){
           ${a.important ? IMP_TAG : ''}
           <span class="nw-time">${escHtml(timeAgo(a.ts||0))}</span>
         </div>
-        ${a.title ? `<h4 class="nw-title">${escHtml(a.title)}</h4>` : ''}
-        <div class="nw-text">${escHtml(a.text).replace(/\n/g,'<br>')}</div>
+        ${a.title ? `<h4 class="nw-title">${linkifyExternal(escHtml(a.title))}</h4>` : ''}
+        <div class="nw-text">${newsText(a.text)}</div>
         ${folded?'<button type="button" class="nw-more" aria-expanded="false" onclick="toggleNewsItem(this)">Розгорнути</button>':''}
         <div class="nr-bar" data-nid="${escHtml(a.id)}"></div>
         <div class="fn-foot">
