@@ -529,6 +529,9 @@ function paintSubject(){
   }
   // 📊 Підсумок (class-stats.js): пропуски, запізнення, предмети з низьким балом
   window.renderFamilyStats?.(isPupil()?'s':'p', gvCls, gvSid, gvName, gvMirror, gvScales || {});
+  // 🏅 Шлях до похвального листа (honor-path.js) — лише батькам. Без шкал
+  // 10 із 12 виглядало б як 10 із 6, тож чекаємо на них
+  if(!isPupil() && gvScales) window.renderHonorPath?.(gvCls, gvSid, gvName, gvMirror, gvScales);
   const cls = gvCls, scales = gvScales || {};
   const subjects = subjectsWithGrades(gvMirror);
   if(!subjects.length){ gvLastSubjHtml=''; box.innerHTML = '<p class="empty-msg">Оцінок ще немає.</p>'; return; }
